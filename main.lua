@@ -45,7 +45,6 @@ local wavesbegin = 0;
 local start = 0;
 local giorgh = 0;
 local tablepos = { appearNO, appearNE, appearSO, appearSE };
-local randompos = tablepos[math.random(1, #tablepos)];
 local tableposthorn = { Vector(350,320), Vector(770,290), Vector(290,520), Vector(720,520) };
 
 PickupVariant.GEMS = Isaac.GetEntityVariantByName("Gems");
@@ -133,9 +132,10 @@ local EnemyVariant = {
 }
 
 local TearFlagsLocal = {
-    FLAG_HOMING = 1<<2,
-    FLAG_PERSISTENT = 1<<9,
-    FLAG_SPLIT = 1<<18
+    FLAG_HOMING = TearFlags.TEAR_HOMING,
+    FLAG_PERSISTENT = TearFlags.TEAR_PERSISTENT,
+    FLAG_SPLIT = TearFlags.TEAR_SPLIT,
+    FLAG_QUADSPLIT = TearFlags.TEAR_QUADSPLIT
 }
 
 local EntityFlagsLocal = {
@@ -172,7 +172,6 @@ local Daggersstats = {
     TEARHEIGHT = -3,
     LUCK = -1,
     FLYING = false,                                 
-    TEARFLAG = 0.75,
     TEARFLAG = TearFlagsLocal.FLAG_PERSISTENT
 }
 
@@ -218,12 +217,11 @@ function DevilDaggers:onGameStart(savestate, fromSave)
     if (savestate == false and player:GetPlayerType() == Devil) or (savestate == false and player:GetPlayerType() == TaintedDevil) or (savestate == false and Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS) then
         
         Sound:Play(SoundEffect.Debut, 1, 120, false, 1);
-        level:GetCurses(1);
         level:Update();
     end
     
     --Setting Devil Daggers challenge--
-    if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
+    if savestate == false and Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
         Isaac.ExecuteCommand("stage 10a");
         Isaac.ExecuteCommand("goto d.222");
     end
@@ -299,33 +297,28 @@ function DevilDaggers:onUseItem(collectibleType)
         end
         
        
-        for i = 1, 5 do 
+        for i = 1, 5 do
             local tear = player:FireTear(position, velocity:Rotated(math.random(-15, 15)), true, true, false);
             local roll = math.random(100);
+            local data = player:GetData();
+            local chance = nil;
 
-            if upgraded == true then
+            --Ascended is checked first: upgraded stays true once ascended is reached--
+            if ascended == true then
+                chance = ((100 - homingTearsLuck.BASE_CHANCE) * player.Luck / homingTearsLuck.MAX_LUCK) + homingTearsLuck.BASE_CHANCE;
+            elseif upgraded == true then
+                chance = ((100 - homingTearsLuck.BASE_CHANCE) * player.Luck / homingTearsLuck.MID_LUCK) + homingTearsLuck.BASE_CHANCE;
+            end
 
-                if roll <= ((100 - homingTearsLuck.BASE_CHANCE) * player.Luck / homingTearsLuck.MID_LUCK) + homingTearsLuck.BASE_CHANCE then
-
-                    tear.TearFlags = tear.TearFlags | TearFlagsLocal.FLAG_HOMING;
-                    tear.TearFlags = tear.TearFlags | TearFlagsLocal.TEAR_QUADSPLIT;
-
-                    if upgraded == true then
-                       player:GetData().Gems = player:GetData().Gems - 1;
-                    end
-                end
-            elseif ascended == true then
-
-                if roll <= ((100 - homingTearsLuck.BASE_CHANCE) * player.Luck / homingTearsLuck.MAX_LUCK) + homingTearsLuck.BASE_CHANCE then
-
-                    tear.TearFlags = tear.TearFlags | TearFlagsLocal.FLAG_HOMING;
-
-                    if ascended == true then
-                        player:GetData().Gems = player:GetData().Gems - 1;
-                    end
-                end
+            --Homing tears cost one gem each, never go below zero--
+            if chance ~= nil and (data.Gems or 0) > 0 and roll <= chance then
+                tear.TearFlags = tear.TearFlags | TearFlagsLocal.FLAG_HOMING;
+                tear.TearFlags = tear.TearFlags | TearFlagsLocal.FLAG_QUADSPLIT;
+                data.Gems = data.Gems - 1;
             end
         end
+
+        SaveState();
     end
 end
 
@@ -343,6 +336,60 @@ function SaveState()
 end
 
 
+--Stats are recalculated through the cache (direct edits of player.Damage are lost at the next evaluation)--
+local function RefreshStats(player)
+    player:AddCacheFlags(CacheFlag.CACHE_DAMAGE | CacheFlag.CACHE_FIREDELAY);
+    player:EvaluateItems();
+end
+
+--Endless waves--
+local WAVE_START = 13680;   --frame at which the endless waves begin
+local WAVE_CYCLE = 1650;    --a new wave cycle starts every WAVE_CYCLE frames
+local WAVE_EVENTS = {       --events of one cycle, by frame offset from the cycle start
+    [0]    = { "ClearCache", "Nest1", "Nest1" },
+    [90]   = { "Spawn1", "Spawn1", "Nest2" },
+    [180]  = { "Spawn2", "Nest3" },
+    [270]  = { "Spawn3" },
+    [420]  = { "Boss" },
+    [570]  = { "Spid2" },
+    [600]  = { "Spid1" },
+    [630]  = { "Spid1" },
+    [930]  = { "ClearCache", "Thorn" },
+    [960]  = { "Thorn" },
+    [990]  = { "Thorn" },
+    [1140] = { "Spid1" },
+    [1170] = { "Spid1" },
+    [1320] = { "Nest1" },
+    [1410] = { "Spawn1" },
+    [1470] = { "Nest1" },
+    [1560] = { "Spawn1" },
+    [1710] = { "Nest1" },
+    [1800] = { "Spawn1" }
+}
+
+function DevilDaggers:Wave(start, cycle)
+    local events = WAVE_EVENTS[Game().TimeCounter - start];
+
+    if events == nil then
+        return;
+    end
+
+    for _, name in ipairs(events) do
+        if name == "ClearCache" then
+            Isaac.ExecuteCommand("clearcache");
+        elseif name == "Boss" then
+            --Gigapedes for the first two cycles, Ghostpedes afterwards--
+            if cycle < 2 then
+                DevilDaggers:Giga();
+            else
+                DevilDaggers:Ghost();
+            end
+        else
+            DevilDaggers[name](DevilDaggers);
+        end
+    end
+end
+
 function DevilDaggers:onUpdate(player)
     local player = Isaac.GetPlayer(0);
     local roll = math.random(100);
@@ -357,7 +404,7 @@ function DevilDaggers:onUpdate(player)
         ascended = false;
     elseif player.FrameCount == 1 and DevilDaggers:HasData() then
         local DevilData = DevilDaggers:LoadData();
-        player:GetData().Gems = tonumber(DevilData:sub(1, 2));
+        player:GetData().Gems = tonumber(DevilData) or 0;
     end
     
     for _, entpede in pairs(Isaac.GetRoomEntities()) do
@@ -480,26 +527,22 @@ function DevilDaggers:onUpdate(player)
             end
         end
         
-        --Eggs spawning spiderlings--
-        if entity.Variant == EnemyVariant.EGGI or entity.Variant == EnemyVariant.EGGII then
-         
-            if entity:Exists() then
-                spiderlingpos = Isaac.GetFreeNearPosition(entity.Position, 0);
-                
-                timespid = timespid + 1;
-            end
-            
-            if timespid == 300 then
+        --Eggs spawning spiderlings (each egg has its own timer)--
+        if entity.Type == Enemies.ENTITY_EGG and (entity.Variant == EnemyVariant.EGGI or entity.Variant == EnemyVariant.EGGII) then
+            local eggData = entity:GetData();
+            eggData.HatchTimer = (eggData.HatchTimer or 0) + 1;
+
+            if eggData.HatchTimer >= 300 then
+                local hatchPos = Isaac.GetFreeNearPosition(entity.Position, 0);
                 entity:BloodExplode();
                 entity:Kill();
                 for i = 5, 1, -1 do
-                    Isaac.Spawn(EntityType.ENTITY_SPIDER_L2, EnemyVariant.SPIDERLING, 0, spiderlingpos, Vector(0,0), nil);
+                    Isaac.Spawn(EntityType.ENTITY_SPIDER_L2, EnemyVariant.SPIDERLING, 0, hatchPos, Vector(0,0), nil);
                 end
                 entity:Remove();
-                timespid = 0;
             end
         end
-        
+
         --Picking up gems with sound triggers--
         if entity.Type == EntityType.ENTITY_PICKUP and (entity.Position - player.Position):Length() < player.Size + entity.Size then
 
@@ -546,30 +589,28 @@ function DevilDaggers:onUpdate(player)
             
             if player:GetData().Gems >= 10 then
                 Sound:Play(SoundEffect.levelup, 1, 150, false, 1);
-                player.Damage = player.Damage + 1;
                 player:AddNullCostume(dd);
                 player:AddNullCostume(ddbody);
                 scaled = true;
+                RefreshStats(player);
             end
         end
         if upgraded == false then
                     
             if player:GetData().Gems >= 70 then
                 Sound:Play(SoundEffect.levelupplus, 1, 150, false, 1);
-                player.Damage = player.Damage + 1;
-                player.MaxFireDelay = player.MaxFireDelay - 1;
                 player:AddNullCostume(ddblue);
                 player:AddNullCostume(ddbodyblue);
                 upgraded = true;
+                RefreshStats(player);
             end
         end
         if ascended == false then
             
             if player:GetData().Gems >= 150 then
                 Sound:Play(SoundEffect.levelupplusplus, 1, 150, false, 1);
-                player.Damage = player.Damage + 2;
-                player.MaxFireDelay = player.MaxFireDelay - 2;
                 ascended = true;
+                RefreshStats(player);
             end
         end
     else
@@ -577,16 +618,14 @@ function DevilDaggers:onUpdate(player)
             
             if player:GetData().Gems >= 5 then
                 Sound:Play(SoundEffect.levelup, 1, 150, false, 1);
-                player.Damage = player.Damage + 1;
                 scaled = true;
+                RefreshStats(player);
             end
         end
         if upgraded == false then
                     
             if player:GetData().Gems >= 35 then
                 Sound:Play(SoundEffect.levelupplus, 1, 150, false, 1);
-                player.Damage = player.Damage + 1;
-                player.MaxFireDelay = player.MaxFireDelay - 1;
                 
                 if player:GetPlayerType() == Devil then
                     player:AddNullCostume(ddblue);
@@ -598,15 +637,15 @@ function DevilDaggers:onUpdate(player)
                     player:AddNullCostume(tddbodyblue);
                 end
                 upgraded = true;
+                RefreshStats(player);
             end
         end
         if ascended == false then
             
             if player:GetData().Gems >= 75 then
                 Sound:Play(SoundEffect.levelupplusplus, 1, 150, false, 1);
-                player.Damage = player.Damage + 2;
-                player.MaxFireDelay = player.MaxFireDelay - 2;
                 ascended = true;
+                RefreshStats(player);
             end
         end
     end
@@ -929,112 +968,15 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Thorn();
         end
         
-        --Endless waves--
-        if game.TimeCounter == 13680 then
-            wavesbegin = game.TimeCounter;
-        end
-        
-        if game.TimeCounter >= 13680 then
-            if game.TimeCounter == wavesbegin then
-                start = game.TimeCounter;
-                giorgh = 1;
-            end
-            if game.TimeCounter >= start then
-                DevilDaggers:Wave();
-            end
-            if game.TimeCounter == wavesbegin + 1650 then 
-                start = game.TimeCounter;
-            end
-            if game.TimeCounter >= wavesbegin + 1650 then
-                DevilDaggers:Wave();
-            end
-            if game.TimeCounter == wavesbegin + 3120 then
-                DevilDaggers:Wave();
-                giorgh = 2;
-            end
-            if game.TimeCounter >= wavesbegin + 3120 then
-                DevilDaggers:Wave();
-            end
-            if game.TimeCounter == wavesbegin + 420 then
-                wavesbegin = game.TimeCounter;
+        --Endless waves: a new cycle every WAVE_CYCLE frames, the previous cycle finishes its last events--
+        if game.TimeCounter >= WAVE_START then
+            local cycle = math.floor((game.TimeCounter - WAVE_START) / WAVE_CYCLE);
+
+            for c = math.max(0, cycle - 1), cycle do
+                DevilDaggers:Wave(WAVE_START + c * WAVE_CYCLE, c);
             end
         end
-        
-        --Waves--
-        function DevilDaggers:Wave()
-            local game = Game();
-    
-            if game.TimeCounter == start then
-                Isaac.ExecuteCommand("clearcache");
-                DevilDaggers:Nest1();
-                DevilDaggers:Nest1();
-            end
-            if game.TimeCounter == start + 90 then
-                DevilDaggers:Spawn1();
-                DevilDaggers:Spawn1();
-                DevilDaggers:Nest2();
-            end
-            if game.TimeCounter == start + 180 then
-                DevilDaggers:Spawn2();
-                DevilDaggers:Nest3();
-            end
-            if game.TimeCounter == start + 270 then
-                DevilDaggers:Spawn3();
-            end
-            if giorgh == 1 then
-                if game.TimeCounter == start + 420 then
-                    DevilDaggers:Giga();
-                end
-            elseif giorgh == 2 then
-                if game.TimeCounter == start + 420 then
-                    DevilDaggers:Ghost();
-                end
-            end
-            if game.TimeCounter == start + 570 then
-                DevilDaggers:Spid2();
-            end
-            if game.TimeCounter == start + 600 then
-                DevilDaggers:Spid1();
-            end
-            if game.TimeCounter == start + 630 then
-                DevilDaggers:Spid1();
-            end
-            if game.TimeCounter == start + 930 then
-                Isaac.ExecuteCommand("clearcache");
-                DevilDaggers:Thorn();
-            end
-            if game.TimeCounter == start + 960 then
-                DevilDaggers:Thorn();
-            end
-            if game.TimeCounter == start + 990 then
-                DevilDaggers:Thorn();
-            end
-            if game.TimeCounter == start + 1140 then
-                DevilDaggers:Spid1();
-            end
-            if game.TimeCounter == start + 1170 then
-                DevilDaggers:Spid1();
-            end
-            if game.TimeCounter == start + 1320 then
-                DevilDaggers:Nest1();
-            end
-            if game.TimeCounter == start + 1410 then
-                DevilDaggers:Spawn1();
-            end
-            if game.TimeCounter == start + 1470 then
-                DevilDaggers:Nest1();
-            end
-            if game.TimeCounter == start + 1560 then
-                DevilDaggers:Spawn1();
-            end
-            if game.TimeCounter == start + 1710 then
-                DevilDaggers:Nest1();
-            end
-            if game.TimeCounter == start + 1800 then
-                DevilDaggers:Spawn1();
-            end
-        end
-        
+
         for _, entity in pairs(Isaac.GetRoomEntities()) do
             local data = entity:GetData();
             
@@ -1073,23 +1015,20 @@ function DevilDaggers:onUpdate(player)
                         end
                     end
             
-                    --Trying to make squids spawn new waves when they stay alive--
-                    if entity.Variant == EnemyVariant.SQUIDI then
-                        if entity.FrameCount == timesquid1 then
-                            DevilDaggers:Spawn1();
-                            timesquid1 = timesquid1 + 600;
-                        end
-                    end
-                    if entity.Variant == EnemyVariant.SQUIDII then
-                        if entity.FrameCount == timesquid2 then
-                            DevilDaggers:Spawn2();
-                            timesquid2 = timesquid2 + 600;
-                        end
-                    end
-                    if entity.Variant == EnemyVariant.SQUIDIII then
-                        if entity.FrameCount == timesquid3 then
-                            DevilDaggers:Spawn3();
-                            timesquid3 = timesquid3 + 600;
+                    --Squids spawn a new skull wave every 600 frames while alive (first one at 690, timer kept per squid)--
+                    if entity.Type == Enemies.ENTITY_SQUID and (entity.Variant == EnemyVariant.SQUIDI or entity.Variant == EnemyVariant.SQUIDII or entity.Variant == EnemyVariant.SQUIDIII) then
+                        data.NextWave = data.NextWave or 690;
+
+                        if entity.FrameCount >= data.NextWave then
+                            data.NextWave = data.NextWave + 600;
+
+                            if entity.Variant == EnemyVariant.SQUIDI then
+                                DevilDaggers:Spawn1();
+                            elseif entity.Variant == EnemyVariant.SQUIDII then
+                                DevilDaggers:Spawn2();
+                            else
+                                DevilDaggers:Spawn3();
+                            end
                         end
                     end
                 else
@@ -1169,7 +1108,6 @@ function DevilDaggers:onUpdate(player)
         local soul = player:GetSoulHearts() - 1;
         
         if player:HasCollectible(CollectibleType.COLLECTIBLE_BIRTHRIGHT) == false then
-            player:GetHeartLimit(1);
 
             if red > 0 then 
                 player:AddMaxHearts(-red);
@@ -1255,6 +1193,28 @@ function Daggersstats:onCache(player, cacheFlag)
         
         if cacheFlag == CacheFlag.CACHE_TEARFLAG then
             player.TearFlags = player.TearFlags | Daggersstats.TEARFLAG;
+        end
+    end
+
+    --Level tiers (gems thresholds), applied through the cache so they are never lost--
+    if cacheFlag == CacheFlag.CACHE_DAMAGE then
+        if scaled == true then
+            player.Damage = player.Damage + 1;
+        end
+        if upgraded == true then
+            player.Damage = player.Damage + 1;
+        end
+        if ascended == true then
+            player.Damage = player.Damage + 2;
+        end
+    end
+
+    if cacheFlag == CacheFlag.CACHE_FIREDELAY then
+        if upgraded == true then
+            player.MaxFireDelay = player.MaxFireDelay - 1;
+        end
+        if ascended == true then
+            player.MaxFireDelay = player.MaxFireDelay - 2;
         end
     end
 end
@@ -1632,9 +1592,12 @@ function DevilDaggers:PostUpdate()
                     Sound:Play(SoundEffect.idlelev, 1, 0, true, 1);
                 end
                 
-                if entity.FrameCount == timelev then
+                local levData = entity:GetData();
+                levData.NextBeckon = levData.NextBeckon or 300;
+
+                if entity.FrameCount >= levData.NextBeckon then
                     Sound:Play(SoundEffect.levbeckon, 1, 0, false, 1);
-                    timelev = timelev + 300;
+                    levData.NextBeckon = levData.NextBeckon + 300;
                 end
             elseif entity:IsDead() then
                 Sound:Stop(SoundEffect.idlelev);
@@ -1642,9 +1605,12 @@ function DevilDaggers:PostUpdate()
             end
         end
         if entity.Variant == EnemyVariant.THEORB then
-            if entity.FrameCount == timeorb then
+            local orbData = entity:GetData();
+            orbData.NextBeckon = orbData.NextBeckon or 75;
+
+            if entity.FrameCount >= orbData.NextBeckon then
                 Sound:Play(SoundEffect.levbeckon, 1, 0, false, 1);
-                timeorb = timeorb + 75;
+                orbData.NextBeckon = orbData.NextBeckon + 75;
             end
         end
     end
@@ -1689,7 +1655,7 @@ function DevilDaggers:onFireTear(tear)
                     end
                 end
                   
-                if (tear.TearFlags == tear.TearFlags | TearFlagsLocal.FLAG_HOMING or player:HasCollectible(CollectibleType.COLLECTIBLE_SACRED_HEART) == true or player:HasCollectible(CollectibleType.COLLECTIBLE_GODHEAD) == true) and player:HasCollectible(CollectibleType.COLLECTIBLE_DEATHS_TOUCH) == false then
+                if (tear:HasTearFlags(TearFlagsLocal.FLAG_HOMING) or player:HasCollectible(CollectibleType.COLLECTIBLE_SACRED_HEART) == true or player:HasCollectible(CollectibleType.COLLECTIBLE_GODHEAD) == true) and player:HasCollectible(CollectibleType.COLLECTIBLE_DEATHS_TOUCH) == false then
                     
                     if ascended == true then
                         tearSprite:ReplaceSpritesheet(0, "gfx/effects/daggertearshoming.png");
@@ -1736,11 +1702,11 @@ function DevilDaggers:Eggsfunc(Egg)
         
         if Egg.Variant == 0 then
             if chance >= 0 and chance < 70 then
-                NewEgg = Isaac.Spawn(Enemies.ENTITY_EGG, EnemyVariant.EGGI, 0, Egg.Position, Vector(0,0), nil);
+                local NewEgg = Isaac.Spawn(Enemies.ENTITY_EGG, EnemyVariant.EGGI, 0, Egg.Position, Vector(0,0), nil);
                 Sound:Play(SoundEffect.spawnegg, 1, 300, false, 1);
                 Egg:Remove();
             elseif chance >= 70 and chance <= 100 then
-                NewEgg = Isaac.Spawn(Enemies.ENTITY_EGG, EnemyVariant.EGGII, 0, Egg.Position, Vector(0,0), nil);
+                local NewEgg = Isaac.Spawn(Enemies.ENTITY_EGG, EnemyVariant.EGGII, 0, Egg.Position, Vector(0,0), nil);
                 Sound:Play(SoundEffect.spawnegg, 1, 300, false, 1);
                 Egg:Remove();
             end
@@ -1756,7 +1722,7 @@ function DevilDaggers:Spiderlingfunc(Spiderlvl2)
         Spiderlvl2Data.Spiderlvl2Init = true;
         
         if Spiderlvl2.Variant == 0 and math.random(100) <= VARIANT_CHANCE then
-            NewSpiderlvl2 = Isaac.Spawn(EntityType.ENTITY_SPIDER_L2, EnemyVariant.SPIDERLING, 0, Spiderlvl2.Position, Vector(0,0), nil);
+            local NewSpiderlvl2 = Isaac.Spawn(EntityType.ENTITY_SPIDER_L2, EnemyVariant.SPIDERLING, 0, Spiderlvl2.Position, Vector(0,0), nil);
             Spiderlvl2:Remove();
         end
     end
@@ -1828,15 +1794,15 @@ function DevilDaggers:Squidsfunc(Squid)
         
         if Squid.Variant == 0 then
             if chance >= 0 and chance < 70 then
-                NewSquid = Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDI, 0, Squid.Position, Vector(0,0), nil);
+                local NewSquid = Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDI, 0, Squid.Position, Vector(0,0), nil);
                 Sound:Play(SoundEffect.spawnsquidi, 1, 300, false, 1);
                 Squid:Remove();
             elseif chance >= 70 and chance < 90 then
-                NewSquid = Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDII, 0, Squid.Position, Vector(0,0), nil);
+                local NewSquid = Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDII, 0, Squid.Position, Vector(0,0), nil);
                 Sound:Play(SoundEffect.spawnsquidii, 1, 300, false, 1);
                 Squid:Remove();
             elseif chance >= 90 and chance <= 100 then
-                NewSquid = Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDIII, 0, Squid.Position, Vector(0,0), nil);
+                local NewSquid = Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDIII, 0, Squid.Position, Vector(0,0), nil);
                 Sound:Play(SoundEffect.spawnsquidiii, 1, 300, false, 1);
                 Squid:Remove();
             end
@@ -1852,7 +1818,7 @@ function DevilDaggers:PedesUpdate(entitypede)
     end
     
     if entitypede.State == NpcState.STATE_IDLE then
-        EntityCollisionClass = EntityCollisionClass.ENTCOLL_PLAYEROBJECTS;
+        entitypede.EntityCollisionClass = EntityCollisionClass.ENTCOLL_PLAYEROBJECTS;
     end
 end
 
@@ -1867,20 +1833,20 @@ function DevilDaggers:Pedesfunc(Pede)
         if Pede.Variant == 1 and Pede.Champion == 0 then
             if chance >= 0 and chance < 85 then
                 for i = 10, 1, -1 do
-                    NewPede = Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.CENTIPEDE, 0, Pede.Position, Vector(0,0), nil);
+                    local NewPede = Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.CENTIPEDE, 0, Pede.Position, Vector(0,0), nil);
                     Pede:Remove();
                 end
                 
             elseif chance >= 85 and chance < 95 then
                 for i = 10, 1, -1 do
-                    NewPede = Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GIGAPEDE, 0, Pede.Position, Vector(0,0), nil);
+                    local NewPede = Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GIGAPEDE, 0, Pede.Position, Vector(0,0), nil);
                     Pede:Remove();
                 end
                 Pede:Remove();
                 
             elseif chance >= 95 and chance <= 100 then
                 for i = 10, 1, -1 do
-                    NewPede = Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GHOSTPEDE, 0, Pede.Position, Vector(0,0), nil);
+                    local NewPede = Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GHOSTPEDE, 0, Pede.Position, Vector(0,0), nil);
                     Pede:Remove();
                 end
             end
@@ -1971,16 +1937,16 @@ function DevilDaggers:Spidersfunc(Spider)
     local SpiderData = Spider:GetData();
     local chance = math.random(100);
     
-    if type(SpiderData) == "table" and SpiderData.SquidInit == nil and Spider:IsActiveEnemy() then
+    if type(SpiderData) == "table" and SpiderData.SpiderInit == nil and Spider:IsActiveEnemy() then
         SpiderData.SpiderInit = true;
         
         if Spider.Variant == 0 then
             if chance >= 0 and chance < 80 then
-                NewSpider = Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERI, 0, Spider.Position, Vector(0,0), nil);
+                local NewSpider = Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERI, 0, Spider.Position, Vector(0,0), nil);
                 Sound:Play(SoundEffect.spawnspideri, 1, 300, false, 1);
                 Spider:Remove();
-            elseif chance >= 80 and chance < 100 then
-                NewSpider = Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERII, 0, Spider.Position, Vector(0,0), nil);
+            elseif chance >= 80 and chance <= 100 then
+                local NewSpider = Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERII, 0, Spider.Position, Vector(0,0), nil);
                 Sound:Play(SoundEffect.spawnspiderii, 1, 300, false, 1);
                 Spider:Remove();
             end
@@ -1996,7 +1962,7 @@ function DevilDaggers:Thornfunc(NerveEnding)
         NerveEndingData.NerveEndingInit = true;
         
         if NerveEnding.Variant == 0 and math.random(100) <= VARIANT_CHANCE then
-            NewNerveEnding = Isaac.Spawn(EntityType.ENTITY_NERVE_ENDING, EnemyVariant.THORN, 0, NerveEnding.Position, Vector(0,0), nil);
+            local NewNerveEnding = Isaac.Spawn(EntityType.ENTITY_NERVE_ENDING, EnemyVariant.THORN, 0, NerveEnding.Position, Vector(0,0), nil);
             NerveEnding:Remove();
         end
     end
@@ -2205,14 +2171,16 @@ function DevilDaggers:Spid2()
 end
 
 function DevilDaggers:Centi()
+    local pos = tablepos[math.random(1, #tablepos)];
     for i = 25, 0, -1 do
-        Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.CENTIPEDE, 0, randompos, Vector(0,0), nil);
+        Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.CENTIPEDE, 0, pos, Vector(0,0), nil);
     end
 end
 
 function DevilDaggers:Giga()
+    local pos = tablepos[math.random(1, #tablepos)];
     for i = 50, 0, -1 do
-        Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GIGAPEDE, 0, randompos, Vector(0,0), nil);
+        Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GIGAPEDE, 0, pos, Vector(0,0), nil);
     end
 end
 
@@ -2229,8 +2197,9 @@ end
 --end
 
 function DevilDaggers:Ghost()
+    local pos = tablepos[math.random(1, #tablepos)];
     for i = 10, 0, -1 do
-        Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GHOSTPEDE, 0, randompos, Vector(0,0), nil);
+        Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GHOSTPEDE, 0, pos, Vector(0,0), nil);
     end
 end
 
