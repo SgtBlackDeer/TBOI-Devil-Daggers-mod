@@ -1991,6 +1991,21 @@ function DevilDaggers:SkullQueueUpdate()
     end
 end
 
+function DevilDaggers:Nest1()
+    Sound:Play(SoundEffect.spawnsquidi, 1, 180, false, 1);
+    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDI, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
+end
+
+function DevilDaggers:Nest2()
+    Sound:Play(SoundEffect.spawnsquidii, 1, 300, false, 1);
+    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDII, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
+end
+
+function DevilDaggers:Nest3()
+    Sound:Play(SoundEffect.spawnsquidiii, 1, 300, false, 1);
+    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDIII, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
+end
+
 function DevilDaggers:Spawn1(pos, src)
     if pos ~= nil then
         Sound:Play(SoundEffect.wave1, 1, 150, false, 1);
