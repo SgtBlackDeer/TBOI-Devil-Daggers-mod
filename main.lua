@@ -44,6 +44,8 @@ local spacing = 17;
 local wavesbegin = 0;
 local start = 0;
 local giorgh = 0;
+local SkullQueue = {};          --skulls waiting to appear, one at a time
+local SKULL_SPAWN_INTERVAL = 2; --frames between two skulls of a wave (30 frames = 1 second)
 local GIGAPEDE_TRIO = 3;   --Gigapedes spawned at 259s in the original spawnset (lower it if the game lags)
 local tablepos = { appearNO, appearNE, appearSO, appearSE };
 local tableposthorn = { Vector(350,320), Vector(770,290), Vector(290,520), Vector(720,520) };
@@ -199,6 +201,7 @@ end
 --New game starting items--
 function DevilDaggers:onGameStart(savestate, fromSave)
     local player = Isaac.GetPlayer(0);
+    SkullQueue = {};
     local level = Game():GetLevel();
     
     player:GetData().Gems = 0;
@@ -347,7 +350,7 @@ end
 local WAVE_START = 13680;   --frame at which the endless waves begin
 local WAVE_CYCLE = 1650;    --a new wave cycle starts every WAVE_CYCLE frames
 local WAVE_EVENTS = {       --events of one cycle, by frame offset from the cycle start
-    [0]    = { "ClearCache", "Nest1", "Nest1" },
+    [0]    = { "Nest1", "Nest1" },
     [90]   = { "Spawn1", "Spawn1", "Nest2" },
     [180]  = { "Spawn2", "Nest3" },
     [270]  = { "Spawn3" },
@@ -355,7 +358,7 @@ local WAVE_EVENTS = {       --events of one cycle, by frame offset from the cycl
     [570]  = { "Spid2" },
     [600]  = { "Spid1" },
     [630]  = { "Spid1" },
-    [930]  = { "ClearCache", "Thorn" },
+    [930]  = { "Thorn" },
     [960]  = { "Thorn" },
     [990]  = { "Thorn" },
     [1140] = { "Spid1" },
@@ -376,9 +379,7 @@ function DevilDaggers:Wave(start, cycle)
     end
 
     for _, name in ipairs(events) do
-        if name == "ClearCache" then
-            Isaac.ExecuteCommand("clearcache");
-        elseif name == "Boss" then
+        if name == "Boss" then
             --Gigapedes for the first two cycles, Ghostpedes afterwards--
             if cycle < 2 then
                 DevilDaggers:Giga();
@@ -397,6 +398,15 @@ function DevilDaggers:onUpdate(player)
     local controller = player.ControllerIndex;
     local game = Game();
     local spid = nil;
+    local entities = Isaac.GetRoomEntities();   --one single list per frame, shared by every loop below
+    local levi = nil;                           --Leviathan / The Orb, searched once instead of once per entity
+
+    for _, e in ipairs(entities) do
+        if e.Type == Enemies.ENTITY_LEVIATHAN and e:Exists() then
+            levi = e;
+            break;
+        end
+    end
         
     if game:GetFrameCount() == 1 then
         player:GetData().Gems = 0;
@@ -408,7 +418,7 @@ function DevilDaggers:onUpdate(player)
         player:GetData().Gems = tonumber(DevilData) or 0;
     end
     
-    for _, entpede in pairs(Isaac.GetRoomEntities()) do
+    for _, entpede in ipairs(entities) do
         if (entpede.Variant == EnemyVariant.CENTIPEDE or entpede.Variant == EnemyVariant.GIGAPEDE or entpede.Variant == EnemyVariant.GHOSTPEDE) and entpede:Exists() then
             local seg = entpede.Child;
     
@@ -425,7 +435,7 @@ function DevilDaggers:onUpdate(player)
     --Spawning gems when certain enemy dies in the challenge mode--
     if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
                 
-        for _, entity in pairs(Isaac.GetRoomEntities()) do
+        for _, entity in ipairs(entities) do
             local data = entity:GetData();
             entity = entity:ToNPC();
             
@@ -453,7 +463,7 @@ function DevilDaggers:onUpdate(player)
         --Spawning gems randomly when enemy dies--
         if (player:HasCollectible(COLLECTIBLE_THE_DAGGER) == true or player:HasCollectible(COLLECTIBLE_THE_POWER) == true) then
         
-            for _, entity in pairs(Isaac.GetRoomEntities()) do
+            for _, entity in ipairs(entities) do
                 local data = entity:GetData();
                 entity = entity:ToNPC();
             
@@ -483,13 +493,13 @@ function DevilDaggers:onUpdate(player)
     end
     
     --The spider trying to eat gems--
-    for _, entspid in pairs(Isaac.GetRoomEntities()) do
+    for _, entspid in ipairs(entities) do
         if (entspid.Variant == EnemyVariant.SPIDERI or entspid.Variant == EnemyVariant.SPIDERII) and entspid:IsActiveEnemy(true) then
             spid = entspid:ToNPC();
         end
     end
     
-    for _, entity in pairs(Isaac.GetRoomEntities()) do
+    for _, entity in ipairs(entities) do
         
         if entity.Variant == PickupVariant.GEMS and entity:GetSprite():IsPlaying("Idle") then
                 
@@ -732,7 +742,6 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Centi();
         end
         if game.TimeCounter == 3570 then
-            Isaac.ExecuteCommand("clearcache");
             DevilDaggers:Spid1();
         end
         if game.TimeCounter == 4020 then
@@ -774,7 +783,6 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Spid1();
         end
         if game.TimeCounter == 5520 then
-            Isaac.ExecuteCommand("clearcache");
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
         end
@@ -830,7 +838,6 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Spawn2();
         end
         if game.TimeCounter == 7320 then
-            Isaac.ExecuteCommand("clearcache");
             DevilDaggers:Nest3();
         end
         if game.TimeCounter == 7410 then
@@ -842,7 +849,6 @@ function DevilDaggers:onUpdate(player)
             end
         end
         if game.TimeCounter == 8220 then
-            Isaac.ExecuteCommand("clearcache");
             DevilDaggers:Spid2();
             DevilDaggers:Spid1();
             DevilDaggers:Spid1();
@@ -873,7 +879,6 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Spawn2();
         end
         if game.TimeCounter == 10500 then
-            Isaac.ExecuteCommand("clearcache");
             DevilDaggers:Leviathan();
             game:ShakeScreen(100);
         end
@@ -907,7 +912,6 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Nest3();
         end
         if game.TimeCounter == 12000 then
-            Isaac.ExecuteCommand("clearcache");
             DevilDaggers:Spawn3();
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
@@ -928,7 +932,6 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Giga();
         end
         if game.TimeCounter == 12510 then
-            Isaac.ExecuteCommand("clearcache");
             DevilDaggers:Spid1();
         end
         if game.TimeCounter == 12540 then
@@ -963,7 +966,6 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Ghost();
         end
         if game.TimeCounter == 13290 then
-            Isaac.ExecuteCommand("clearcache");
             DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 13320 then
@@ -988,7 +990,7 @@ function DevilDaggers:onUpdate(player)
             end
         end
 
-        for _, entity in pairs(Isaac.GetRoomEntities()) do
+        for _, entity in ipairs(entities) do
             local data = entity:GetData();
             
             --Removing dagger's pedestal--
@@ -1009,19 +1011,22 @@ function DevilDaggers:onUpdate(player)
                     
                     if entity.Variant == EnemyVariant.SQUIDI then
                         entity.Velocity = (centerroom - entity.Position):Normalized()/3;
-                        if entity.FrameCount == 1 then
+                        if not data.SpawnPosSet then
+                            data.SpawnPosSet = true;
                             SpawnPos1 = Isaac.GetFreeNearPosition(entity.Position, 0);
                         end
                     end
                     if entity.Variant == EnemyVariant.SQUIDII then
                         entity.Velocity = (centerroom - entity.Position):Normalized()/3;
-                        if entity.FrameCount == 1 then
+                        if not data.SpawnPosSet then
+                            data.SpawnPosSet = true;
                             SpawnPos2 = Isaac.GetFreeNearPosition(entity.Position, 0);
                         end
                     end
                     if entity.Variant == EnemyVariant.SQUIDIII then
                         entity.Velocity = (centerroom - entity.Position):Normalized()/3;
-                        if entity.FrameCount == 1 then
+                        if not data.SpawnPosSet then
+                            data.SpawnPosSet = true;
                             SpawnPos3 = Isaac.GetFreeNearPosition(entity.Position, 0);
                         end
                     end
@@ -1056,45 +1061,38 @@ function DevilDaggers:onUpdate(player)
             end
             
             --The Orb turning skulls into transmuted versions--
-            for _, entorb in pairs(Isaac.GetRoomEntities()) do
-                
-                if entorb.Type == Enemies.ENTITY_LEVIATHAN and entorb:Exists() == true then
-                    
-                    if entity.Variant == EnemyVariant.SKULLI or entity.Variant == EnemyVariant.SKULLII or entity.Variant == EnemyVariant.SKULLIII or entity.Variant == EnemyVariant.SKULLIV then
-                        
-                        entity.Target = entorb;
-                        entity.Velocity = (entorb.Position - entity.Position):Normalized()/2 + entity.Velocity;
-                        
-                        if (entity.Position - entorb.Position):Length() < entorb.Size + entity.Size then
-                            
-                            Sound:Play(SoundEffect.levmuted, 1, 0, false, 1);
-                            
-                            if entity.Variant == EnemyVariant.SKULLI then
-                                Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLItransmuted, 0, entorb.Position, Vector(0,0), nil);
-                                entity:Remove();
-                            end
-                            if entity.Variant == EnemyVariant.SKULLII then
-                                Isaac.Spawn(EntityType.ENTITY_MAGGOT, EnemyVariant.SKULLIItransmuted, 0, entorb.Position, Vector(0,0), nil);
-                                entity:Remove();
-                            end
-                            if entity.Variant == EnemyVariant.SKULLIII then
-                                Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIIItransmuted, 0, entorb.Position, Vector(0,0), nil);
-                                entity:Remove();
-                            end
-                            if entity.Variant == EnemyVariant.SKULLIV then
-                                Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIVtransmuted, 0, entorb.Position, Vector(0,0), nil);
-                                entity:Remove();
-                            end
+            local skull = entity:ToNPC();
+
+            if skull ~= nil and (skull.Variant == EnemyVariant.SKULLI or skull.Variant == EnemyVariant.SKULLII or skull.Variant == EnemyVariant.SKULLIII or skull.Variant == EnemyVariant.SKULLIV) then
+                if levi ~= nil then
+                    skull.Target = levi;
+                    skull.Velocity = (levi.Position - skull.Position):Normalized()/2 + skull.Velocity;
+
+                    if (skull.Position - levi.Position):Length() < levi.Size + skull.Size then
+                        Sound:Play(SoundEffect.levmuted, 1, 0, false, 1);
+
+                        if skull.Variant == EnemyVariant.SKULLI then
+                            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLItransmuted, 0, levi.Position, Vector(0,0), nil);
+                            skull:Remove();
+                        elseif skull.Variant == EnemyVariant.SKULLII then
+                            Isaac.Spawn(EntityType.ENTITY_MAGGOT, EnemyVariant.SKULLIItransmuted, 0, levi.Position, Vector(0,0), nil);
+                            skull:Remove();
+                        elseif skull.Variant == EnemyVariant.SKULLIII then
+                            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIIItransmuted, 0, levi.Position, Vector(0,0), nil);
+                            skull:Remove();
+                        elseif skull.Variant == EnemyVariant.SKULLIV then
+                            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIVtransmuted, 0, levi.Position, Vector(0,0), nil);
+                            skull:Remove();
                         end
-                    end
-                else
-                    --Gotta go fast--
-                    if entity.Variant == EnemyVariant.SKULLIII or entity.Variant == EnemyVariant.SKULLIV or entity.Variant == EnemyVariant.SKULLIIItransmuted or entity.Variant == EnemyVariant.SKULLIVtransmuted then
-                        entity.Velocity = (player.Position - entity.Position):Normalized()*5;
                     end
                 end
             end
-            
+
+            if levi == nil and entity.Variant ~= nil and (entity.Variant == EnemyVariant.SKULLIII or entity.Variant == EnemyVariant.SKULLIV or entity.Variant == EnemyVariant.SKULLIIItransmuted or entity.Variant == EnemyVariant.SKULLIVtransmuted) then
+                --Gotta go fast--
+                entity.Velocity = (player.Position - entity.Position):Normalized()*5;
+            end
+
             --The pedes slightly chase the player--
             if entity.Variant == EnemyVariant.CENTIPEDE or entity.Variant == EnemyVariant.GIGAPEDE or entity.Variant == EnemyVariant.GHOSTPEDE then
                 entity.Velocity = (entity:GetPlayerTarget().Position - entity.Position):Normalized() + entity.Velocity;
@@ -2087,7 +2085,7 @@ function DevilDaggers:UpdateRoom()
         
         local room = Game():GetRoom();
         
-        for i = 1, room:GetGridSize() do
+        for i = 1, (game:GetFrameCount() % 5 == 0) and room:GetGridSize() or 0 do
             local poop = room:GetGridEntity(i);
             
             if poop ~= nil then
@@ -2106,7 +2104,7 @@ function DevilDaggers:UpdateRoom()
         
         room:SetWallColor(Color(1, 1 ,1, 1, -100, -150, -200));
 		    
-		if (room.GetDoor(room, 0) ~= nil) or (room.GetDoor(room, 1) ~= nil) or (room.GetDoor(room, 3) ~= nil) or (room.GetDoor(room, 2) ~= nil) then
+		if game:GetFrameCount() % 5 == 0 and ((room.GetDoor(room, 0) ~= nil) or (room.GetDoor(room, 1) ~= nil) or (room.GetDoor(room, 3) ~= nil) or (room.GetDoor(room, 2) ~= nil)) then
 
 			room.RemoveDoor(room, 0);
 			room.RemoveDoor(room, 1);
@@ -2122,6 +2120,26 @@ end
 
 
 ---Enemies spawn functions---
+
+--Skulls of a wave appear one at a time (the big one first), like in the original game--
+local function QueueSkulls(pos, bigType, bigVariant, smallCount)
+    local p = Vector(pos.X, pos.Y);
+
+    table.insert(SkullQueue, { type = bigType, variant = bigVariant, pos = p });
+
+    for i = 1, smallCount do
+        table.insert(SkullQueue, { type = EntityType.ENTITY_FLY_L2, variant = EnemyVariant.SKULLI, pos = p });
+    end
+end
+
+function DevilDaggers:SkullQueueUpdate()
+    if #SkullQueue == 0 or Game():GetFrameCount() % SKULL_SPAWN_INTERVAL ~= 0 then
+        return;
+    end
+
+    local skull = table.remove(SkullQueue, 1);
+    Isaac.Spawn(skull.type, skull.variant, 0, skull.pos, Vector(0,0), nil);
+end
 
 function DevilDaggers:Nest1()
     Sound:Play(SoundEffect.spawnsquidi, 1, 180, false, 1);
@@ -2141,33 +2159,21 @@ end
 function DevilDaggers:Spawn1()
     if SpawnPos1 ~= nil then
         Sound:Play(SoundEffect.wave1, 1, 150, false, 1);
-        Isaac.Spawn(EntityType.ENTITY_MAGGOT, EnemyVariant.SKULLII, 0, SpawnPos1, Vector(0,0), nil);
-
-        for i = 10, 1, -1 do
-            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLI, 0, SpawnPos1, Vector(0,0), nil);
-        end
+        QueueSkulls(SpawnPos1, EntityType.ENTITY_MAGGOT, EnemyVariant.SKULLII, 10);
     end
 end
 
 function DevilDaggers:Spawn2()
     if SpawnPos2 ~= nil then
         Sound:Play(SoundEffect.wave2, 1, 120, false, 1);
-        Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIII, 0, SpawnPos2, Vector(0,0), nil);
-
-        for i = 10, 1, -1 do
-            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLI, 0, SpawnPos2, Vector(0,0), nil);
-        end
+        QueueSkulls(SpawnPos2, EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIII, 10);
     end
 end
 
 function DevilDaggers:Spawn3()
     if SpawnPos3 ~= nil then
         Sound:Play(SoundEffect.wave3, 1, 120, false, 1);
-        Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIV, 0, SpawnPos3, Vector(0,0), nil);
-
-        for i = 15, 1, -1 do
-            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLI, 0, SpawnPos3, Vector(0,0), nil);
-        end
+        QueueSkulls(SpawnPos3, EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIV, 15);
     end
 end
 
@@ -2224,6 +2230,8 @@ function DevilDaggers:Leviathan()
 end
 
 function DevilDaggers:onExit()
+    SkullQueue = {};
+
     if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
         local player = Isaac.GetPlayer(0);
         
@@ -2258,4 +2266,5 @@ DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onLevDmg,
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.PostUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.UpdateRoom);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.Update);
+DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.SkullQueueUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_PRE_GAME_EXIT, DevilDaggers.onExit);
