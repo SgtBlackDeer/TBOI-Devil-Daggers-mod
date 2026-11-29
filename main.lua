@@ -44,6 +44,7 @@ local spacing = 17;
 local wavesbegin = 0;
 local start = 0;
 local giorgh = 0;
+local GIGAPEDE_TRIO = 3;   --Gigapedes spawned at 259s in the original spawnset (lower it if the game lags)
 local tablepos = { appearNO, appearNE, appearSO, appearSE };
 local tableposthorn = { Vector(350,320), Vector(770,290), Vector(290,520), Vector(720,520) };
 
@@ -727,7 +728,7 @@ function DevilDaggers:onUpdate(player)
         if game.TimeCounter == 3360 then
             DevilDaggers:Spawn2();
         end
-        if game.TimeCounter == 3270 then
+        if game.TimeCounter == 3420 then
             DevilDaggers:Centi();
         end
         if game.TimeCounter == 3570 then
@@ -836,9 +837,9 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Spawn3();
         end
         if game.TimeCounter == 7770 then
-            DevilDaggers:Giga();
-            --DevilDaggers:Giga();
-            --DevilDaggers:Giga();
+            for i = 1, GIGAPEDE_TRIO do
+                DevilDaggers:Giga();
+            end
         end
         if game.TimeCounter == 8220 then
             Isaac.ExecuteCommand("clearcache");
@@ -860,6 +861,16 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Spawn3();
             DevilDaggers:Spawn3();
             DevilDaggers:Spawn3();
+        end
+        if game.TimeCounter == 9900 then
+            DevilDaggers:Nest2();
+            DevilDaggers:Nest2();
+            DevilDaggers:Nest2();
+        end
+        if game.TimeCounter == 9990 then
+            DevilDaggers:Spawn2();
+            DevilDaggers:Spawn2();
+            DevilDaggers:Spawn2();
         end
         if game.TimeCounter == 10500 then
             Isaac.ExecuteCommand("clearcache");
@@ -913,7 +924,7 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Spawn2();
             DevilDaggers:Spawn1();
         end
-        if game.TimeCounter == 12360 then
+        if game.TimeCounter == 12330 then
             DevilDaggers:Giga();
         end
         if game.TimeCounter == 12510 then
@@ -930,16 +941,16 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Nest1();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 12360 then
+        if game.TimeCounter == 12810 then
             DevilDaggers:Spawn1();
             DevilDaggers:Spawn1();
             DevilDaggers:Nest2();
         end
-        if game.TimeCounter == 12450 then
+        if game.TimeCounter == 12900 then
             DevilDaggers:Spawn2();
             DevilDaggers:Nest3();
         end
-        if game.TimeCounter == 12540 then
+        if game.TimeCounter == 12990 then
             DevilDaggers:Spawn3();
         end
         if game.TimeCounter == 13200 then
@@ -2154,7 +2165,7 @@ function DevilDaggers:Spawn3()
         Sound:Play(SoundEffect.wave3, 1, 120, false, 1);
         Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIV, 0, SpawnPos3, Vector(0,0), nil);
 
-        for i = 10, 1, -1 do
+        for i = 15, 1, -1 do
             Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLI, 0, SpawnPos3, Vector(0,0), nil);
         end
     end
@@ -2172,14 +2183,14 @@ end
 
 function DevilDaggers:Centi()
     local pos = tablepos[math.random(1, #tablepos)];
-    for i = 25, 0, -1 do
+    for i = 25, 1, -1 do
         Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.CENTIPEDE, 0, pos, Vector(0,0), nil);
     end
 end
 
 function DevilDaggers:Giga()
     local pos = tablepos[math.random(1, #tablepos)];
-    for i = 50, 0, -1 do
+    for i = 50, 1, -1 do
         Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GIGAPEDE, 0, pos, Vector(0,0), nil);
     end
 end
@@ -2198,7 +2209,7 @@ end
 
 function DevilDaggers:Ghost()
     local pos = tablepos[math.random(1, #tablepos)];
-    for i = 10, 0, -1 do
+    for i = 10, 1, -1 do
         Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GHOSTPEDE, 0, pos, Vector(0,0), nil);
     end
 end
