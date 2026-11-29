@@ -37,7 +37,8 @@ local timesquid2 = 690;
 local timesquid3 = 690;
 local timelev = 300;
 local timeorb = 75;
-local spacing = 17;
+local spacing = 17;                 --max distance between two segments (Centipede, Ghostpede)
+local GIGAPEDE_SPACING = 11;        --max distance between two Gigapede segments (lower = tighter)
 local wavesbegin = 0;
 local start = 0;
 local giorgh = 0;
@@ -130,6 +131,14 @@ local EnemyVariant = {
     LEVIATHAN = Isaac.GetEntityVariantByName("Leviathan"),
     THEORB = Isaac.GetEntityVariantByName("The Orb")
 }
+
+local function PedeSpacing(variant)
+    if variant == EnemyVariant.GIGAPEDE then
+        return GIGAPEDE_SPACING;
+    end
+
+    return spacing;
+end
 
 local TearFlagsLocal = {
     FLAG_HOMING = TearFlags.TEAR_HOMING,
@@ -412,12 +421,13 @@ function DevilDaggers:onUpdate(player)
     end
     
     for _, entpede in ipairs(entities) do
-        if (entpede.Variant == EnemyVariant.CENTIPEDE or entpede.Variant == EnemyVariant.GIGAPEDE or entpede.Variant == EnemyVariant.GHOSTPEDE) and entpede:Exists() then
+        if entpede.Parent == nil and (entpede.Variant == EnemyVariant.CENTIPEDE or entpede.Variant == EnemyVariant.GIGAPEDE or entpede.Variant == EnemyVariant.GHOSTPEDE) and entpede:Exists() then
             local seg = entpede.Child;
+            local gap = PedeSpacing(entpede.Variant);
     
             while seg do
-                if seg.Position:Distance(seg.Parent.Position) > spacing then
-                    seg.Position = seg.Parent.Position + (seg.Position - seg.Parent.Position):Normalized() * spacing;
+                if seg.Position:Distance(seg.Parent.Position) > gap then
+                    seg.Position = seg.Parent.Position + (seg.Position - seg.Parent.Position):Normalized() * gap;
                 end
         
                 seg = seg.Child;
@@ -1991,19 +2001,59 @@ function DevilDaggers:SkullQueueUpdate()
     end
 end
 
+--Spawn point of an enemy: spawns happening on the same frame use different corners, opposite ones first--
+local PickSpawnPoint;
+do
+    local lastFrame = -1;
+    local pool = {};
+    local lastCorner = nil;
+
+    PickSpawnPoint = function()
+        local frame = Game():GetFrameCount();
+
+        if frame ~= lastFrame then
+            lastFrame = frame;
+            pool = {};
+            lastCorner = nil;
+        end
+
+        if #pool == 0 then
+            pool = { 1, 2, 3, 4 };
+        end
+
+        local index = nil;
+
+        if lastCorner ~= nil then
+            local opposite = 5 - lastCorner;   --corners are ordered NO, NE, SO, SE: 1<->4 and 2<->3
+
+            for i, corner in ipairs(pool) do
+                if corner == opposite then
+                    index = i;
+                    break;
+                end
+            end
+        end
+
+        index = index or math.random(#pool);
+        lastCorner = table.remove(pool, index);
+
+        return tablepos[lastCorner];
+    end
+end
+
 function DevilDaggers:Nest1()
     Sound:Play(SoundEffect.spawnsquidi, 1, 180, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDI, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
+    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDI, 0, PickSpawnPoint(), Vector(0,0), nil);
 end
 
 function DevilDaggers:Nest2()
     Sound:Play(SoundEffect.spawnsquidii, 1, 300, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDII, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
+    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDII, 0, PickSpawnPoint(), Vector(0,0), nil);
 end
 
 function DevilDaggers:Nest3()
     Sound:Play(SoundEffect.spawnsquidiii, 1, 300, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDIII, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
+    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDIII, 0, PickSpawnPoint(), Vector(0,0), nil);
 end
 
 function DevilDaggers:Spawn1(pos, src)
@@ -2029,23 +2079,23 @@ end
 
 function DevilDaggers:Spid1()
     Sound:Play(SoundEffect.spawnspideri, 1, 180, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERI, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
+    Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERI, 0, PickSpawnPoint(), Vector(0,0), nil);
 end
 
 function DevilDaggers:Spid2()
     Sound:Play(SoundEffect.spawnspiderii, 1, 180, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERII, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
+    Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERII, 0, PickSpawnPoint(), Vector(0,0), nil);
 end
 
 function DevilDaggers:Centi()
-    local pos = tablepos[math.random(1, #tablepos)];
+    local pos = PickSpawnPoint();
     for i = 25, 1, -1 do
         Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.CENTIPEDE, 0, pos, Vector(0,0), nil);
     end
 end
 
 function DevilDaggers:Giga()
-    local pos = tablepos[math.random(1, #tablepos)];
+    local pos = PickSpawnPoint();
     for i = 50, 1, -1 do
         Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GIGAPEDE, 0, pos, Vector(0,0), nil);
     end
@@ -2064,7 +2114,7 @@ end
 --end
 
 function DevilDaggers:Ghost()
-    local pos = tablepos[math.random(1, #tablepos)];
+    local pos = PickSpawnPoint();
     for i = 10, 1, -1 do
         Isaac.Spawn(EntityType.ENTITY_LARRYJR, EnemyVariant.GHOSTPEDE, 0, pos, Vector(0,0), nil);
     end
