@@ -19,9 +19,6 @@ HudPickups:Load("gfx/ui/hudpickups.anm2", true);
 local HudNumbers = Sprite();
 HudNumbers:Load("gfx/ui/hudnumbers.anm2",true);
 local Sound = SFXManager();
-local SpawnPos1 = nil;
-local SpawnPos2 = nil;
-local SpawnPos3 = nil;
 local spiderlingpos = nil;
 local appearNO = Vector(170,220);
 local appearNE = Vector(870,220);
@@ -351,9 +348,8 @@ local WAVE_START = 13680;   --frame at which the endless waves begin
 local WAVE_CYCLE = 1650;    --a new wave cycle starts every WAVE_CYCLE frames
 local WAVE_EVENTS = {       --events of one cycle, by frame offset from the cycle start
     [0]    = { "Nest1", "Nest1" },
-    [90]   = { "Spawn1", "Spawn1", "Nest2" },
-    [180]  = { "Spawn2", "Nest3" },
-    [270]  = { "Spawn3" },
+    [90]   = { "Nest2" },
+    [180]  = { "Nest3" },
     [420]  = { "Boss" },
     [570]  = { "Spid2" },
     [600]  = { "Spid1" },
@@ -364,11 +360,8 @@ local WAVE_EVENTS = {       --events of one cycle, by frame offset from the cycl
     [1140] = { "Spid1" },
     [1170] = { "Spid1" },
     [1320] = { "Nest1" },
-    [1410] = { "Spawn1" },
     [1470] = { "Nest1" },
-    [1560] = { "Spawn1" },
-    [1710] = { "Nest1" },
-    [1800] = { "Spawn1" }
+    [1710] = { "Nest1" }
 }
 
 function DevilDaggers:Wave(start, cycle)
@@ -501,7 +494,10 @@ function DevilDaggers:onUpdate(player)
     
     for _, entity in ipairs(entities) do
         
-        if entity.Variant == PickupVariant.GEMS and entity:GetSprite():IsPlaying("Idle") then
+        if entity.Type == EntityType.ENTITY_PICKUP and entity.Variant == PickupVariant.GEMS and entity:GetData().Picked == nil then
+            --Gems never push the player: they are only absorbed by the distance check below--
+            entity.EntityCollisionClass = EntityCollisionClass.ENTCOLL_NONE;
+
                 
             if spid ~= nil and (spid.Variant == EnemyVariant.SPIDERI or spid.Variant == EnemyVariant.SPIDERII) and spid:IsActiveEnemy(true) and (spid:GetSprite():IsPlaying("Walk") or spid:GetSprite():IsPlaying("Uncover")) then
                 entity.Velocity = (spid.Position - entity.Position):Normalized()*2;
@@ -521,7 +517,7 @@ function DevilDaggers:onUpdate(player)
                         Sound:Play(SoundEffect.eat1, 2, 0, false, 1);
                         entity:GetSprite():Play("Collect", true);
                         entity:Remove();
-                        Isaac.Spawn(Enemies.ENTITY_EGG, EnemyVariant.EGGI, 0, spid.Position, centerroom, nil);
+                        Isaac.Spawn(Enemies.ENTITY_EGG, EnemyVariant.EGGI, 0, spid.Position, Vector(0,0), nil);
                         Sound:Play(SoundEffect.spawnegg, 2, 0, false, 1);
                     end
                 end
@@ -531,7 +527,7 @@ function DevilDaggers:onUpdate(player)
                         Sound:Play(SoundEffect.eat2, 2, 0, false, 1);
                         entity:GetSprite():Play("Collect", true);
                         entity:Remove();
-                        Isaac.Spawn(Enemies.ENTITY_EGG, EnemyVariant.EGGII, 0, spid.Position, centerroom, nil);
+                        Isaac.Spawn(Enemies.ENTITY_EGG, EnemyVariant.EGGII, 0, spid.Position, Vector(0,0), nil);
                         Sound:Play(SoundEffect.spawnegg, 2, 0, false, 1);
                     end
                 end
@@ -557,7 +553,7 @@ function DevilDaggers:onUpdate(player)
         --Picking up gems with sound triggers--
         if entity.Type == EntityType.ENTITY_PICKUP and (entity.Position - player.Position):Length() < player.Size + entity.Size then
 
-            if entity.Variant == PickupVariant.GEMS and entity:GetSprite():IsPlaying("Idle") and entity:GetData().Picked == nil then
+            if entity.Variant == PickupVariant.GEMS and entity:GetData().Picked == nil then
                 
                 entity.EntityCollisionClass = EntityCollisionClass.ENTCOLL_NONE;
                 entity:GetData().Picked = true;
@@ -672,71 +668,37 @@ function DevilDaggers:onUpdate(player)
         if game.TimeCounter == 90 then
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 180 then
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 420 then
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 510 then
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 570 then
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 660 then
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 720 then
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 810 then
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 1170 then
             DevilDaggers:Nest2();
             DevilDaggers:Spid1();
         end
-        if game.TimeCounter == 1260 then
-            DevilDaggers:Spawn2();
-        end
         if game.TimeCounter == 1470 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 1560 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 1920 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 2010 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 2370 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 2460 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 2820 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 2910 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 3270 then
             DevilDaggers:Nest2();
-        end
-        if game.TimeCounter == 3360 then
-            DevilDaggers:Spawn2();
         end
         if game.TimeCounter == 3420 then
             DevilDaggers:Centi();
@@ -748,33 +710,17 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 4110 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 4320 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 4410 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 4620 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 4710 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 4920 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 5010 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 5220 then
             DevilDaggers:Centi();
@@ -786,25 +732,13 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 5610 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 5670 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 5760 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 5820 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 5910 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 5970 then
             DevilDaggers:Spid1();
@@ -819,29 +753,13 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Nest1();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 6960 then
-            DevilDaggers:Spawn1();
-            DevilDaggers:Spawn1();
-            DevilDaggers:Spawn1();
-            DevilDaggers:Spawn1();
-            DevilDaggers:Spawn1();
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 7170 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest2();
             DevilDaggers:Nest2();
         end
-        if game.TimeCounter == 7260 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn2();
-        end
         if game.TimeCounter == 7320 then
             DevilDaggers:Nest3();
-        end
-        if game.TimeCounter == 7410 then
-            DevilDaggers:Spawn3();
         end
         if game.TimeCounter == 7770 then
             for i = 1, GIGAPEDE_TRIO do
@@ -863,20 +781,10 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Nest3();
             DevilDaggers:Nest3();
         end
-        if game.TimeCounter == 9210 then
-            DevilDaggers:Spawn3();
-            DevilDaggers:Spawn3();
-            DevilDaggers:Spawn3();
-        end
         if game.TimeCounter == 9900 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest2();
             DevilDaggers:Nest2();
-        end
-        if game.TimeCounter == 9990 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn2();
         end
         if game.TimeCounter == 10500 then
             DevilDaggers:Leviathan();
@@ -887,46 +795,24 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Nest1();
             DevilDaggers:Nest1();
         end
-        if game.TimeCounter == 11040 then
-            DevilDaggers:Spawn1();
-            DevilDaggers:Spawn1();
-            DevilDaggers:Spawn1();
-        end
         if game.TimeCounter == 11100 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest2();
             DevilDaggers:Nest2();
         end
-        if game.TimeCounter == 11190 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn2();
-        end
         if game.TimeCounter == 11250 then
             DevilDaggers:Nest3();
-        end
-        if game.TimeCounter == 11340 then
-            DevilDaggers:Spawn3();
         end
         if game.TimeCounter == 11910 then
             DevilDaggers:Nest3();
         end
         if game.TimeCounter == 12000 then
-            DevilDaggers:Spawn3();
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 12090 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 12180 then
             DevilDaggers:Nest2();
             DevilDaggers:Nest1();
-        end
-        if game.TimeCounter == 12270 then
-            DevilDaggers:Spawn2();
-            DevilDaggers:Spawn1();
         end
         if game.TimeCounter == 12330 then
             DevilDaggers:Giga();
@@ -945,16 +831,10 @@ function DevilDaggers:onUpdate(player)
             DevilDaggers:Nest1();
         end
         if game.TimeCounter == 12810 then
-            DevilDaggers:Spawn1();
-            DevilDaggers:Spawn1();
             DevilDaggers:Nest2();
         end
         if game.TimeCounter == 12900 then
-            DevilDaggers:Spawn2();
             DevilDaggers:Nest3();
-        end
-        if game.TimeCounter == 12990 then
-            DevilDaggers:Spawn3();
         end
         if game.TimeCounter == 13200 then
             DevilDaggers:Nest1();
@@ -964,12 +844,6 @@ function DevilDaggers:onUpdate(player)
         end
         if game.TimeCounter == 13260 then
             DevilDaggers:Ghost();
-        end
-        if game.TimeCounter == 13290 then
-            DevilDaggers:Spawn1();
-        end
-        if game.TimeCounter == 13320 then
-            DevilDaggers:Spawn2();
         end
         if game.TimeCounter == 13410 then
             DevilDaggers:Thorn();
@@ -1003,63 +877,28 @@ function DevilDaggers:onUpdate(player)
                 entity:Remove();
             end
             
-            --Squids spawning points for skull waves--
+            --Squids drift towards the center and spray a skull wave every 20 seconds (the first one 3 seconds after appearing)--
             if entity and entity:IsActiveEnemy(true) then
                 entity = entity:ToNPC();
-                
-                if not data.Died then
-                    
-                    if entity.Variant == EnemyVariant.SQUIDI then
-                        entity.Velocity = (centerroom - entity.Position):Normalized()/3;
-                        if not data.SpawnPosSet then
-                            data.SpawnPosSet = true;
-                            SpawnPos1 = Isaac.GetFreeNearPosition(entity.Position, 0);
-                        end
-                    end
-                    if entity.Variant == EnemyVariant.SQUIDII then
-                        entity.Velocity = (centerroom - entity.Position):Normalized()/3;
-                        if not data.SpawnPosSet then
-                            data.SpawnPosSet = true;
-                            SpawnPos2 = Isaac.GetFreeNearPosition(entity.Position, 0);
-                        end
-                    end
-                    if entity.Variant == EnemyVariant.SQUIDIII then
-                        entity.Velocity = (centerroom - entity.Position):Normalized()/3;
-                        if not data.SpawnPosSet then
-                            data.SpawnPosSet = true;
-                            SpawnPos3 = Isaac.GetFreeNearPosition(entity.Position, 0);
-                        end
-                    end
-            
-                    --Squids spawn a new skull wave every 600 frames while alive (first one at 690, timer kept per squid)--
-                    if entity.Type == Enemies.ENTITY_SQUID and (entity.Variant == EnemyVariant.SQUIDI or entity.Variant == EnemyVariant.SQUIDII or entity.Variant == EnemyVariant.SQUIDIII) then
-                        data.NextWave = data.NextWave or 690;
 
-                        if entity.FrameCount >= data.NextWave then
-                            data.NextWave = data.NextWave + 600;
+                if not data.Died and entity.Type == Enemies.ENTITY_SQUID and (entity.Variant == EnemyVariant.SQUIDI or entity.Variant == EnemyVariant.SQUIDII or entity.Variant == EnemyVariant.SQUIDIII) then
+                    entity.Velocity = (centerroom - entity.Position):Normalized()/3;
+                    data.NextWave = data.NextWave or 90;
 
-                            if entity.Variant == EnemyVariant.SQUIDI then
-                                DevilDaggers:Spawn1();
-                            elseif entity.Variant == EnemyVariant.SQUIDII then
-                                DevilDaggers:Spawn2();
-                            else
-                                DevilDaggers:Spawn3();
-                            end
+                    if entity.FrameCount >= data.NextWave then
+                        data.NextWave = data.NextWave + 600;
+
+                        if entity.Variant == EnemyVariant.SQUIDI then
+                            DevilDaggers:Spawn1(entity.Position, data);
+                        elseif entity.Variant == EnemyVariant.SQUIDII then
+                            DevilDaggers:Spawn2(entity.Position, data);
+                        else
+                            DevilDaggers:Spawn3(entity.Position, data);
                         end
-                    end
-                else
-                    if entity.Variant == EnemyVariant.SQUIDI then
-                        SpawnPos1 = nil;
-                    end
-                    if entity.Variant == EnemyVariant.SQUIDII then
-                        SpawnPos2 = nil;
-                    end
-                    if entity.Variant == EnemyVariant.SQUIDIII then
-                        SpawnPos3 = nil;
                     end
                 end
             end
-            
+
             --The Orb turning skulls into transmuted versions--
             local skull = entity:ToNPC();
 
@@ -1684,6 +1523,10 @@ end
 
 function DevilDaggers:EggsUpdate(entityegg)
     local sprite = entityegg:GetSprite();
+
+    --Eggs are fixed on the ground: shots can't push them--
+    entityegg.Mass = 1000;
+    entityegg.Velocity = Vector(0,0);
     
     if entityegg.State == nil then
         entityegg.State = NpcState.STATE_INIT;
@@ -2121,15 +1964,16 @@ end
 
 ---Enemies spawn functions---
 
---Skulls of a wave appear one at a time (the big one first), like in the original game--
-local function QueueSkulls(pos, bigType, bigVariant, smallCount)
+--Skulls of a wave appear one at a time: the Skull I first, the big one last, all around their squid--
+--src is the squid's data table: if the squid dies, the rest of its wave is dropped--
+local function QueueSkulls(pos, bigType, bigVariant, smallCount, src)
     local p = Vector(pos.X, pos.Y);
 
-    table.insert(SkullQueue, { type = bigType, variant = bigVariant, pos = p });
-
     for i = 1, smallCount do
-        table.insert(SkullQueue, { type = EntityType.ENTITY_FLY_L2, variant = EnemyVariant.SKULLI, pos = p });
+        table.insert(SkullQueue, { type = EntityType.ENTITY_FLY_L2, variant = EnemyVariant.SKULLI, pos = p, src = src });
     end
+
+    table.insert(SkullQueue, { type = bigType, variant = bigVariant, pos = p, src = src });
 end
 
 function DevilDaggers:SkullQueueUpdate()
@@ -2137,43 +1981,34 @@ function DevilDaggers:SkullQueueUpdate()
         return;
     end
 
-    local skull = table.remove(SkullQueue, 1);
-    Isaac.Spawn(skull.type, skull.variant, 0, skull.pos, Vector(0,0), nil);
+    while #SkullQueue > 0 do
+        local skull = table.remove(SkullQueue, 1);
+
+        if not (skull.src and skull.src.Died) then
+            Isaac.Spawn(skull.type, skull.variant, 0, skull.pos, Vector(0,0), nil);
+            return;
+        end
+    end
 end
 
-function DevilDaggers:Nest1()
-    Sound:Play(SoundEffect.spawnsquidi, 1, 180, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDI, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
-end
-
-function DevilDaggers:Nest2()
-    Sound:Play(SoundEffect.spawnsquidii, 1, 300, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDII, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
-end
-
-function DevilDaggers:Nest3()
-    Sound:Play(SoundEffect.spawnsquidiii, 1, 300, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SQUID, EnemyVariant.SQUIDIII, 0, tablepos[math.random(1, #tablepos)], Vector(0,0), nil);
-end
-
-function DevilDaggers:Spawn1()
-    if SpawnPos1 ~= nil then
+function DevilDaggers:Spawn1(pos, src)
+    if pos ~= nil then
         Sound:Play(SoundEffect.wave1, 1, 150, false, 1);
-        QueueSkulls(SpawnPos1, EntityType.ENTITY_MAGGOT, EnemyVariant.SKULLII, 10);
+        QueueSkulls(pos, EntityType.ENTITY_MAGGOT, EnemyVariant.SKULLII, 10, src);
     end
 end
 
-function DevilDaggers:Spawn2()
-    if SpawnPos2 ~= nil then
+function DevilDaggers:Spawn2(pos, src)
+    if pos ~= nil then
         Sound:Play(SoundEffect.wave2, 1, 120, false, 1);
-        QueueSkulls(SpawnPos2, EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIII, 10);
+        QueueSkulls(pos, EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIII, 10, src);
     end
 end
 
-function DevilDaggers:Spawn3()
-    if SpawnPos3 ~= nil then
+function DevilDaggers:Spawn3(pos, src)
+    if pos ~= nil then
         Sound:Play(SoundEffect.wave3, 1, 120, false, 1);
-        QueueSkulls(SpawnPos3, EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIV, 15);
+        QueueSkulls(pos, EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIV, 15, src);
     end
 end
 
