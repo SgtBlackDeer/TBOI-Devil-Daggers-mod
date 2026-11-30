@@ -48,6 +48,11 @@ local GEM_BLINK_SLOW = 6;            --...switching every 6 frames, then every 3
 local GEM_BLINK_FAST = 3;
 local GEM_DIM = Color(1, 1, 1, 0.2, 0, 0, 0);
 local GEM_NORMAL = Color(1, 1, 1, 1, 0, 0, 0);
+local SPIDER_COVER_DELAY = 30;       --a spider that has been hit covers itself once it hasn't been hit for 1 s
+local SPIDER_COVERED_FRAMES = 60;    --it stays covered 2 s, whatever happens, then comes out again
+local SPIDER_SWEEP_FRAMES = 30;      --time (1 s) to go from one side to the other while walking
+local SPIDER_I_AMPLITUDE = 25;       --Spider I walks 25 px on each side of its spawn point
+local SPIDER_II_AMPLITUDE = 12.5;    --Spider II: half of it
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -1820,36 +1825,53 @@ end
 
 function DevilDaggers:SpidersUpdate(entityspider)
     local sprite = entityspider:GetSprite();
-    local player = Isaac.GetPlayer(0);
-    local distance = (entityspider.Position - player.Position):Length();
+    local data = entityspider:GetData();
+    local frame = Game():GetFrameCount();
     
     if entityspider.State == nil then
-        if distance ~= nil then
-            entityspider.State = SpidState.INIT;
-        end
+        entityspider.State = SpidState.INIT;
     end
     
     if entityspider.State == SpidState.INIT then
+        data.Origin = data.Origin or Vector(entityspider.Position.X, entityspider.Position.Y);
         sprite:Play("Appear");
             
         if sprite:IsFinished("Appear") then
-            entityspider.State = SpidState.CHOICE;
+            entityspider.State = SpidState.IDLE;   --it always comes out after appearing
         end
     end
         
     if entityspider.State == SpidState.CHOICE or entityspider.State == SpidState.IDLE or entityspider.State == SpidState.HIDDEN then
-        if distance >= 200 then
-            entityspider.State = SpidState.IDLE;
-        end
-        
-        if distance < 200 then
-            entityspider.State = SpidState.HIDDEN;
+        if entityspider.State == SpidState.HIDDEN then
+            --Covered for 2 seconds whatever happens, then it comes out again (hits received meanwhile are forgotten)--
+            if frame - (data.HiddenSince or frame) >= SPIDER_COVERED_FRAMES then
+                data.Hit = nil;
+                entityspider.State = SpidState.IDLE;
+            end
+        else
+            --Always out, except after being hit: it covers itself once it hasn't been hit for 1 second--
+            if data.Hit and frame - (data.LastHit or frame) >= SPIDER_COVER_DELAY then
+                data.HiddenSince = frame;
+                entityspider.State = SpidState.HIDDEN;
+            else
+                entityspider.State = SpidState.IDLE;
+            end
         end
     end
     
     if entityspider.State == SpidState.IDLE then
         if sprite:IsPlaying("Walk") then
+            --Walking from right to left around its spawn point (Spider II moves half as much)--
+            local amplitude = SPIDER_I_AMPLITUDE;
             
+            if entityspider.Variant == EnemyVariant.SPIDERII then
+                amplitude = SPIDER_II_AMPLITUDE;
+            end
+            
+            data.Origin = data.Origin or Vector(entityspider.Position.X, entityspider.Position.Y);
+            data.Phase = (data.Phase or 0) + math.pi / SPIDER_SWEEP_FRAMES;
+            entityspider.Position = Vector(data.Origin.X + amplitude * math.sin(data.Phase), data.Origin.Y);
+            entityspider.Velocity = Vector(0, 0);
         else
             sprite:Play("Uncover");
             
@@ -1860,6 +1882,8 @@ function DevilDaggers:SpidersUpdate(entityspider)
     end
     
     if entityspider.State == SpidState.HIDDEN then
+        entityspider.Velocity = Vector(0, 0);
+        
         if sprite:IsPlaying("Covered") then
             
         else
@@ -1872,6 +1896,15 @@ function DevilDaggers:SpidersUpdate(entityspider)
     end
 end
 
+
+--A spider that gets hit will cover itself once it has not been hit for 1 second--
+function DevilDaggers:onSpiderDmg(TookDamage, DamageAmount, DamageFlag, DamageSource, DamageCountdownFrames)
+    if TookDamage.Variant == EnemyVariant.SPIDERI or TookDamage.Variant == EnemyVariant.SPIDERII then
+        local data = TookDamage:GetData();
+        data.Hit = true;
+        data.LastHit = Game():GetFrameCount();
+    end
+end
 
 function DevilDaggers:Spidersfunc(Spider)
     local SpiderData = Spider:GetData();
@@ -2245,6 +2278,7 @@ DevilDaggers:AddCallback(ModCallbacks.MC_NPC_UPDATE, DevilDaggers.LevUpdate, Ene
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onPedeDmg, EntityType.ENTITY_LARRYJR);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSquidDmg, EntityType.ENTITY_SQUID);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onLevDmg, EntityType.ENTITY_LEVIATHAN);
+DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSpiderDmg, Enemies.ENTITY_SPIDER);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.PostUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.UpdateRoom);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.Update);
