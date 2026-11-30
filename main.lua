@@ -234,11 +234,11 @@ if not __eidItemDescriptions then
 end
 
 if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
-    __eidItemDescriptions[COLLECTIBLE_THE_DAGGER] = "Stats up, turn tears into daggers piercing dead enemies#Activates gems drop increasing firedelay at 10, 70 and 150";
-    __eidItemDescriptions[COLLECTIBLE_THE_POWER] = "Shotgun type fire#Activates gems drop giving homing tears chance at 10, 70 and 150";
+    __eidItemDescriptions[COLLECTIBLE_THE_DAGGER] = "Stats up, turn tears into daggers piercing dead enemies#Activates gems drop increasing firedelay at 10, 70 and 220";
+    __eidItemDescriptions[COLLECTIBLE_THE_POWER] = "Shotgun type fire#Activates gems drop giving homing tears chance at 10, 70 and 220";
 else
-    __eidItemDescriptions[COLLECTIBLE_THE_DAGGER] = "Stats up, turn tears into daggers piercing dead enemies#Activates gems drop increasing firedelay at 5, 35 and 75";
-    __eidItemDescriptions[COLLECTIBLE_THE_POWER] = "Shotgun type fire#Activates gems drop giving homing tears chance at 5, 35 and 75";
+    __eidItemDescriptions[COLLECTIBLE_THE_DAGGER] = "Stats up, turn tears into daggers piercing dead enemies#Activates gems drop increasing firedelay at 5, 35 and 110";
+    __eidItemDescriptions[COLLECTIBLE_THE_POWER] = "Shotgun type fire#Activates gems drop giving homing tears chance at 5, 35 and 110";
 end
 
 --New game starting items--
@@ -688,7 +688,7 @@ function DevilDaggers:onUpdate(player)
         end
         if ascended == false then
             
-            if player:GetData().Gems >= 150 then
+            if player:GetData().Gems >= 220 then
                 Sound:Play(SoundEffect.levelupplusplus, 1, 150, false, 1);
                 ascended = true;
                 RefreshStats(player);
