@@ -38,6 +38,17 @@ local timesquid3 = 690;
 local timelev = 300;
 local timeorb = 75;
 local spacing = 17;                 --max distance between two segments (Centipede, Ghostpede)
+local LEVIATHAN_FIRST_BECKON = 405;   --13.5 s after its appearance
+local LEVIATHAN_BECKON_INTERVAL = 600; --then every 20 s
+local ORB_BECKON_INTERVAL = 75;        --The Orb beckons every 2.5 s...
+local ORB_PAUSE_FRAMES = 30;           --...and its timer is frozen while it takes damage (and this many frames after the last hit)
+local GEM_LIFETIME = 300;            --a gem lives 10 s (in frames)
+local GEM_BLINK_FRAMES = 90;         --it blinks during its last 3 s...
+local GEM_BLINK_SLOW = 6;            --...switching every 6 frames, then every 3 frames in the last 1.5 s
+local GEM_BLINK_FAST = 3;
+local GEM_DIM = Color(1, 1, 1, 0.2, 0, 0, 0);
+local GEM_NORMAL = Color(1, 1, 1, 1, 0, 0, 0);
+local BECKON_SPEED = 7;            --speed of the skulls flying to the Leviathan / The Orb after a beckon
 local GIGAPEDE_SPACING = 11;        --max distance between two Gigapede segments (lower = tighter)
 local wavesbegin = 0;
 local start = 0;
@@ -131,6 +142,22 @@ local EnemyVariant = {
     LEVIATHAN = Isaac.GetEntityVariantByName("Leviathan"),
     THEORB = Isaac.GetEntityVariantByName("The Orb")
 }
+
+--Beckon: every living skull at this moment is called by the Leviathan / The Orb--
+local function IsBeckonableSkull(e)
+    return (e.Type == EntityType.ENTITY_FLY_L2 and (e.Variant == EnemyVariant.SKULLI or e.Variant == EnemyVariant.SKULLIII or e.Variant == EnemyVariant.SKULLIV))
+        or (e.Type == EntityType.ENTITY_MAGGOT and e.Variant == EnemyVariant.SKULLII);
+end
+
+local function Beckon()
+    Sound:Play(SoundEffect.levbeckon, 1, 0, false, 1);
+
+    for _, e in ipairs(Isaac.GetRoomEntities()) do
+        if IsBeckonableSkull(e) and e:Exists() and not e:IsDead() then
+            e:GetData().Beckoned = true;
+        end
+    end
+end
 
 local function PedeSpacing(variant)
     if variant == EnemyVariant.GIGAPEDE then
@@ -402,6 +429,7 @@ function DevilDaggers:onUpdate(player)
     local spid = nil;
     local entities = Isaac.GetRoomEntities();   --one single list per frame, shared by every loop below
     local levi = nil;                           --Leviathan / The Orb, searched once instead of once per entity
+    local mutedPlayedThisFrame = false;
 
     for _, e in ipairs(entities) do
         if e.Type == Enemies.ENTITY_LEVIATHAN and e:Exists() then
@@ -508,7 +536,32 @@ function DevilDaggers:onUpdate(player)
             --Gems never push the player: they are only absorbed by the distance check below--
             entity.EntityCollisionClass = EntityCollisionClass.ENTCOLL_NONE;
 
-                
+            --Gems blink during their last 3 seconds--
+            local remaining = GEM_LIFETIME - entity.FrameCount;
+            local pickup = entity:ToPickup();
+
+            if pickup ~= nil and pickup.Timeout ~= nil and pickup.Timeout > 0 then
+                remaining = pickup.Timeout;   --if the game counts the lifetime itself, follow it
+            end
+
+            if remaining <= 0 then
+                --The gem's time is up: it disappears (marked as handled so nothing else uses it this frame)--
+                entity:GetData().Picked = true;
+                entity:Remove();
+            elseif remaining <= GEM_BLINK_FRAMES then
+                local period = GEM_BLINK_SLOW;
+
+                if remaining <= GEM_BLINK_FRAMES / 2 then
+                    period = GEM_BLINK_FAST;
+                end
+
+                if math.floor(remaining / period) % 2 == 0 then
+                    entity:GetSprite().Color = GEM_DIM;
+                else
+                    entity:GetSprite().Color = GEM_NORMAL;
+                end
+            end
+
             if spid ~= nil and (spid.Variant == EnemyVariant.SPIDERI or spid.Variant == EnemyVariant.SPIDERII) and spid:IsActiveEnemy(true) and (spid:GetSprite():IsPlaying("Walk") or spid:GetSprite():IsPlaying("Uncover")) then
                 entity.Velocity = (spid.Position - entity.Position):Normalized()*2;
             else
@@ -567,6 +620,7 @@ function DevilDaggers:onUpdate(player)
                 
                 entity.EntityCollisionClass = EntityCollisionClass.ENTCOLL_NONE;
                 entity:GetData().Picked = true;
+                entity:GetSprite().Color = GEM_NORMAL;   --a gem that was blinking must be fully visible while collected
                 entity:GetSprite():Play("Collect", true);
                 
                 if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
@@ -909,35 +963,44 @@ function DevilDaggers:onUpdate(player)
                 end
             end
 
-            --The Orb turning skulls into transmuted versions--
+            --Skulls called by a beckon fly to the Leviathan / The Orb and become transmuted when they touch it--
             local skull = entity:ToNPC();
+            local beckoned = false;
 
-            if skull ~= nil and (skull.Variant == EnemyVariant.SKULLI or skull.Variant == EnemyVariant.SKULLII or skull.Variant == EnemyVariant.SKULLIII or skull.Variant == EnemyVariant.SKULLIV) then
-                if levi ~= nil then
-                    skull.Target = levi;
-                    skull.Velocity = (levi.Position - skull.Position):Normalized()/2 + skull.Velocity;
+            if skull ~= nil and IsBeckonableSkull(skull) then
+                local skullData = skull:GetData();
 
-                    if (skull.Position - levi.Position):Length() < levi.Size + skull.Size then
-                        Sound:Play(SoundEffect.levmuted, 1, 0, false, 1);
+                if skullData.Beckoned then
+                    if levi == nil then
+                        skullData.Beckoned = nil;   --nobody to go to anymore
+                    else
+                        beckoned = true;
+                        skull.Target = levi;
+                        skull.Velocity = (levi.Position - skull.Position):Normalized() * BECKON_SPEED;
 
-                        if skull.Variant == EnemyVariant.SKULLI then
-                            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLItransmuted, 0, levi.Position, Vector(0,0), nil);
-                            skull:Remove();
-                        elseif skull.Variant == EnemyVariant.SKULLII then
-                            Isaac.Spawn(EntityType.ENTITY_MAGGOT, EnemyVariant.SKULLIItransmuted, 0, levi.Position, Vector(0,0), nil);
-                            skull:Remove();
-                        elseif skull.Variant == EnemyVariant.SKULLIII then
-                            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIIItransmuted, 0, levi.Position, Vector(0,0), nil);
-                            skull:Remove();
-                        elseif skull.Variant == EnemyVariant.SKULLIV then
-                            Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIVtransmuted, 0, levi.Position, Vector(0,0), nil);
+                        if (skull.Position - levi.Position):Length() < levi.Size + skull.Size then
+                            if not mutedPlayedThisFrame then
+                                Sound:Play(SoundEffect.levmuted, 1, 0, false, 1);
+                                mutedPlayedThisFrame = true;
+                            end
+
+                            if skull.Variant == EnemyVariant.SKULLI then
+                                Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLItransmuted, 0, levi.Position, Vector(0,0), nil);
+                            elseif skull.Variant == EnemyVariant.SKULLII then
+                                Isaac.Spawn(EntityType.ENTITY_MAGGOT, EnemyVariant.SKULLIItransmuted, 0, levi.Position, Vector(0,0), nil);
+                            elseif skull.Variant == EnemyVariant.SKULLIII then
+                                Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIIItransmuted, 0, levi.Position, Vector(0,0), nil);
+                            else
+                                Isaac.Spawn(EntityType.ENTITY_FLY_L2, EnemyVariant.SKULLIVtransmuted, 0, levi.Position, Vector(0,0), nil);
+                            end
+
                             skull:Remove();
                         end
                     end
                 end
             end
 
-            if levi == nil and entity.Variant ~= nil and (entity.Variant == EnemyVariant.SKULLIII or entity.Variant == EnemyVariant.SKULLIV or entity.Variant == EnemyVariant.SKULLIIItransmuted or entity.Variant == EnemyVariant.SKULLIVtransmuted) then
+            if not beckoned and entity.Variant ~= nil and (entity.Variant == EnemyVariant.SKULLIII or entity.Variant == EnemyVariant.SKULLIV or entity.Variant == EnemyVariant.SKULLIIItransmuted or entity.Variant == EnemyVariant.SKULLIVtransmuted) then
                 --Gotta go fast--
                 entity.Velocity = (player.Position - entity.Position):Normalized()*5;
             end
@@ -1451,11 +1514,11 @@ function DevilDaggers:PostUpdate()
                 end
                 
                 local levData = entity:GetData();
-                levData.NextBeckon = levData.NextBeckon or 300;
+                levData.NextBeckon = levData.NextBeckon or LEVIATHAN_FIRST_BECKON;
 
                 if entity.FrameCount >= levData.NextBeckon then
-                    Sound:Play(SoundEffect.levbeckon, 1, 0, false, 1);
-                    levData.NextBeckon = levData.NextBeckon + 300;
+                    Beckon();
+                    levData.NextBeckon = levData.NextBeckon + LEVIATHAN_BECKON_INTERVAL;
                 end
             elseif entity:IsDead() then
                 Sound:Stop(SoundEffect.idlelev);
@@ -1464,11 +1527,14 @@ function DevilDaggers:PostUpdate()
         end
         if entity.Variant == EnemyVariant.THEORB then
             local orbData = entity:GetData();
-            orbData.NextBeckon = orbData.NextBeckon or 75;
+            orbData.NextBeckon = orbData.NextBeckon or ORB_BECKON_INTERVAL;
 
-            if entity.FrameCount >= orbData.NextBeckon then
-                Sound:Play(SoundEffect.levbeckon, 1, 0, false, 1);
-                orbData.NextBeckon = orbData.NextBeckon + 75;
+            if orbData.HitFrame ~= nil and Game():GetFrameCount() - orbData.HitFrame < ORB_PAUSE_FRAMES then
+                --The Orb is being hit: its beckon timer is paused--
+                orbData.NextBeckon = orbData.NextBeckon + 1;
+            elseif entity.FrameCount >= orbData.NextBeckon then
+                Beckon();
+                orbData.NextBeckon = orbData.NextBeckon + ORB_BECKON_INTERVAL;
             end
         end
     end
@@ -1832,6 +1898,10 @@ end
 
 
 function DevilDaggers:onLevDmg(TookDamage, DamageAmount, DamageFlag, DamageSource, DamageCountdownFrames)
+    if TookDamage.Variant == EnemyVariant.THEORB then
+        TookDamage:GetData().HitFrame = Game():GetFrameCount();
+    end
+
     if TookDamage.Variant == EnemyVariant.LEVIATHAN then
         local data = TookDamage:GetData();            
         local HPVal = TookDamage.HitPoints - DamageAmount;
