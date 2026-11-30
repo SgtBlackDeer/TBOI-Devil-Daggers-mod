@@ -54,6 +54,8 @@ local SPIDER_SWEEP_FRAMES = 30;      --time (1 s) to go from one side to the oth
 local SPIDER_I_AMPLITUDE = 25;       --Spider I walks 25 px on each side of its spawn point
 local SPIDER_II_AMPLITUDE = 12.5;    --Spider II: half of it
 local EGG_HATCH_FRAMES = 300;        --an egg hatches 5 spiderlings after 10 s
+local LEVIATHAN_PULL_RADIUS = 200;    --the Leviathan attracts the player when closer than this (pixels)
+local LEVIATHAN_PULL_FORCE = 0.35;    --pull added to the player's velocity each frame at point blank (fades to 0 at the radius)
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -234,11 +236,11 @@ if not __eidItemDescriptions then
 end
 
 if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
-    __eidItemDescriptions[COLLECTIBLE_THE_DAGGER] = "Stats up, turn tears into daggers piercing dead enemies#Activates gems drop increasing firedelay at 10, 70 and 220";
-    __eidItemDescriptions[COLLECTIBLE_THE_POWER] = "Shotgun type fire#Activates gems drop giving homing tears chance at 10, 70 and 220";
+    __eidItemDescriptions[COLLECTIBLE_THE_DAGGER] = "Stats up, turn tears into daggers piercing dead enemies#Activates gems drop increasing firedelay at 10, 70 and 150";
+    __eidItemDescriptions[COLLECTIBLE_THE_POWER] = "Shotgun type fire#Activates gems drop giving homing tears chance at 10, 70 and 150";
 else
-    __eidItemDescriptions[COLLECTIBLE_THE_DAGGER] = "Stats up, turn tears into daggers piercing dead enemies#Activates gems drop increasing firedelay at 5, 35 and 110";
-    __eidItemDescriptions[COLLECTIBLE_THE_POWER] = "Shotgun type fire#Activates gems drop giving homing tears chance at 5, 35 and 110";
+    __eidItemDescriptions[COLLECTIBLE_THE_DAGGER] = "Stats up, turn tears into daggers piercing dead enemies#Activates gems drop increasing firedelay at 5, 35 and 75";
+    __eidItemDescriptions[COLLECTIBLE_THE_POWER] = "Shotgun type fire#Activates gems drop giving homing tears chance at 5, 35 and 75";
 end
 
 --New game starting items--
@@ -441,10 +443,28 @@ function DevilDaggers:onUpdate(player)
     local levi = nil;                           --Leviathan / The Orb, searched once instead of once per entity
     local mutedPlayedThisFrame = false;
 
+    local leviathan = nil;                      --the Leviathan itself (The Orb doesn't attract the player)
+
     for _, e in ipairs(entities) do
         if e.Type == Enemies.ENTITY_LEVIATHAN and e:Exists() then
             levi = e;
+
+            if e.Variant == EnemyVariant.LEVIATHAN and not e:IsDead() then
+                leviathan = e;
+            end
+
             break;
+        end
+    end
+
+    --The Leviathan gently pulls the player towards it when he is close: the closer, the stronger--
+    if leviathan ~= nil then
+        local toLeviathan = leviathan.Position - player.Position;
+        local distance = toLeviathan:Length();
+
+        if distance > 1 and distance < LEVIATHAN_PULL_RADIUS then
+            local strength = LEVIATHAN_PULL_FORCE * (1 - distance / LEVIATHAN_PULL_RADIUS);
+            player.Velocity = player.Velocity + toLeviathan:Normalized() * strength;
         end
     end
         
@@ -688,7 +708,7 @@ function DevilDaggers:onUpdate(player)
         end
         if ascended == false then
             
-            if player:GetData().Gems >= 220 then
+            if player:GetData().Gems >= 150 then
                 Sound:Play(SoundEffect.levelupplusplus, 1, 150, false, 1);
                 ascended = true;
                 RefreshStats(player);
