@@ -48,7 +48,11 @@ local GEM_BLINK_SLOW = 6;            --...switching every 6 frames, then every 3
 local GEM_BLINK_FAST = 3;
 local GEM_DIM = Color(1, 1, 1, 0.2, 0, 0, 0);
 local GEM_NORMAL = Color(1, 1, 1, 1, 0, 0, 0);
-local BECKON_SPEED = 7;            --speed of the skulls flying to the Leviathan / The Orb after a beckon
+local BECKON_SPEED = 7;
+local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
+local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
+local BECKON_BLACK = Color(0.15, 0.15, 0.15, 1, 0, 0, 0);
+local SKULL_NORMAL_COLOR = Color(1, 1, 1, 1, 0, 0, 0);            --speed of the skulls flying to the Leviathan / The Orb after a beckon
 local GIGAPEDE_SPACING = 11;        --max distance between two Gigapede segments (lower = tighter)
 local wavesbegin = 0;
 local start = 0;
@@ -973,9 +977,17 @@ function DevilDaggers:onUpdate(player)
                 if skullData.Beckoned then
                     if levi == nil then
                         skullData.Beckoned = nil;   --nobody to go to anymore
+                        skull:GetSprite().Color = SKULL_NORMAL_COLOR;
                     else
                         beckoned = true;
                         skull.Target = levi;
+
+                        --Called skulls flash red and black--
+                        if math.floor(Game():GetFrameCount() / BECKON_FLASH_FRAMES) % 2 == 0 then
+                            skull:GetSprite().Color = BECKON_RED;
+                        else
+                            skull:GetSprite().Color = BECKON_BLACK;
+                        end
                         skull.Velocity = (levi.Position - skull.Position):Normalized() * BECKON_SPEED;
 
                         if (skull.Position - levi.Position):Length() < levi.Size + skull.Size then
