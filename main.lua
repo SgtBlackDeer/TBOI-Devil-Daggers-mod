@@ -53,6 +53,7 @@ local SPIDER_COVERED_FRAMES = 60;    --it stays covered 2 s, whatever happens, t
 local SPIDER_SWEEP_FRAMES = 30;      --time (1 s) to go from one side to the other while walking
 local SPIDER_I_AMPLITUDE = 25;       --Spider I walks 25 px on each side of its spawn point
 local SPIDER_II_AMPLITUDE = 12.5;    --Spider II: half of it
+local EGG_HATCH_FRAMES = 300;        --an egg hatches 5 spiderlings after 10 s
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -611,7 +612,7 @@ function DevilDaggers:onUpdate(player)
             local eggData = entity:GetData();
             eggData.HatchTimer = (eggData.HatchTimer or 0) + 1;
 
-            if eggData.HatchTimer >= 300 then
+            if eggData.HatchTimer >= EGG_HATCH_FRAMES and entity:Exists() and not entity:IsDead() then
                 local hatchPos = Isaac.GetFreeNearPosition(entity.Position, 0);
                 entity:BloodExplode();
                 entity:Kill();
