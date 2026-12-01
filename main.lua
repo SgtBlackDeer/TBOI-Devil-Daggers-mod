@@ -18,6 +18,10 @@ local HudPickups = Sprite();
 HudPickups:Load("gfx/ui/hudpickups.anm2", true);
 local HudNumbers = Sprite();
 HudNumbers:Load("gfx/ui/hudnumbers.anm2",true);
+local BeckonWaveSprite = Sprite();
+BeckonWaveSprite:Load("gfx/effects/beckon_wave.anm2", true);
+BeckonWaveSprite:Play("Wave", true);
+local BeckonWaves = {};   --waves currently expanding: { pos = world position, start = frame }
 local Sound = SFXManager();
 local spiderlingpos = nil;
 local appearNO = Vector(170,220);
@@ -57,6 +61,10 @@ local EGG_HATCH_FRAMES = 300;        --an egg hatches 5 spiderlings after 10 s
 local LEVIATHAN_INTRO_FRAMES = 150;   --on appearing, the Leviathan flashes red/black, is invulnerable and harmless for 5 s
 local LEVIATHAN_PULL_RADIUS = 200;    --the Leviathan attracts the player when closer than this (pixels)
 local LEVIATHAN_PULL_FORCE = 0.35;    --pull added to the player's velocity each frame at point blank (fades to 0 at the radius)
+local BECKON_WAVE_FRAMES = 36;        --a beckon wave expands during 1.2 s...
+local BECKON_WAVE_RADIUS = 520;       --...up to this radius (pixels) while fading out
+local BECKON_WAVE_RING_RADIUS = 116;  --radius of the ring drawn in beckon_wave.png (pixels)
+local ORB_HAS_WAVE = true;            --The Orb also sends a wave when it beckons
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -121,6 +129,7 @@ SoundEffect.idlelev = Isaac.GetSoundIdByName("idlelev");
 SoundEffect.spawnlev = Isaac.GetSoundIdByName("spawnlev");
 SoundEffect.levmuted = Isaac.GetSoundIdByName("levmuted");
 SoundEffect.levbeckon = Isaac.GetSoundIdByName("levbeckon");
+SoundEffect.killleviathan = Isaac.GetSoundIdByName("killleviathan");
 SoundEffect.levkill = Isaac.GetSoundIdByName("levkill");
 
 
@@ -166,13 +175,28 @@ local function IsBeckonableSkull(e)
         or (e.Type == EntityType.ENTITY_MAGGOT and e.Variant == EnemyVariant.SKULLII);
 end
 
-local function Beckon()
+local function Beckon(source)
     Sound:Play(SoundEffect.levbeckon, 1, 0, false, 1);
+
+    --A red / black wave starts from the Leviathan (or The Orb)--
+    if source ~= nil and (source.Variant ~= EnemyVariant.THEORB or ORB_HAS_WAVE) then
+        table.insert(BeckonWaves, { pos = Vector(source.Position.X, source.Position.Y), start = Game():GetFrameCount() });
+    end
 
     for _, e in ipairs(Isaac.GetRoomEntities()) do
         if IsBeckonableSkull(e) and e:Exists() and not e:IsDead() then
             e:GetData().Beckoned = true;
         end
+    end
+end
+
+--Death sound of The Orb: played one single time, whichever way its death is detected--
+local function PlayOrbKillSound(orb)
+    local data = orb:GetData();
+
+    if not data.KillSoundPlayed then
+        data.KillSoundPlayed = true;
+        Sound:Play(SoundEffect.killleviathan, 1, 0, false, 1);
     end
 end
 
@@ -252,6 +276,7 @@ end
 function DevilDaggers:onGameStart(savestate, fromSave)
     local player = Isaac.GetPlayer(0);
     SkullQueue = {};
+    BeckonWaves = {};
     local level = Game():GetLevel();
     
     player:GetData().Gems = 0;
@@ -303,6 +328,37 @@ function RenderNumber(n, Position)
 end
 
 --UI layout for the gems--
+function DevilDaggers:RenderBeckonWaves()
+    if #BeckonWaves == 0 then
+        return;
+    end
+
+    local frame = Game():GetFrameCount();
+
+    for i = #BeckonWaves, 1, -1 do
+        local wave = BeckonWaves[i];
+        local progress = (frame - wave.start) / BECKON_WAVE_FRAMES;
+
+        if progress >= 1 or progress < 0 then
+            table.remove(BeckonWaves, i);
+        else
+            local screenPos = Isaac.WorldToScreen(wave.pos);
+            local fade = 1 - progress;
+            local scale = (BECKON_WAVE_RADIUS * progress) / BECKON_WAVE_RING_RADIUS;
+
+            --Red outer ring--
+            BeckonWaveSprite.Scale = Vector(scale, scale);
+            BeckonWaveSprite.Color = Color(1, 0.2, 0.2, fade, 0.6, 0, 0);
+            BeckonWaveSprite:RenderLayer(0, screenPos);
+
+            --Black inner ring--
+            BeckonWaveSprite.Scale = Vector(scale * 0.8, scale * 0.8);
+            BeckonWaveSprite.Color = Color(0.1, 0.1, 0.1, fade, 0, 0, 0);
+            BeckonWaveSprite:RenderLayer(0, screenPos);
+        end
+    end
+end
+
 function DevilDaggers:onRender()
     local player = Isaac.GetPlayer(0);
     
@@ -1283,6 +1339,7 @@ function DevilDaggers:PostUpdate()
         Sound:Stop(SoundEffect.levmuted);
         Sound:Stop(SoundEffect.levbeckon);
         Sound:Stop(SoundEffect.levkill);
+        Sound:Stop(SoundEffect.killleviathan);
         Sound:Play(SoundEffect.Dies, 1, 0, false, 1);
         timespid = 0;
         timesquid1 = 690;
@@ -1608,23 +1665,33 @@ function DevilDaggers:PostUpdate()
                 levData.NextBeckon = levData.NextBeckon or LEVIATHAN_FIRST_BECKON;
 
                 if entity.FrameCount >= levData.NextBeckon then
-                    Beckon();
+                    Beckon(entity);
                     levData.NextBeckon = levData.NextBeckon + LEVIATHAN_BECKON_INTERVAL;
                 end
             elseif entity:IsDead() then
                 Sound:Stop(SoundEffect.idlelev);
-                Sound:Play(SoundEffect.levkill, 1, 0, false, 1);
+
+                --Death sound played one single time--
+                local levDeathData = entity:GetData();
+
+                if not levDeathData.KillSoundPlayed then
+                    levDeathData.KillSoundPlayed = true;
+                    Sound:Play(SoundEffect.levkill, 1, 0, false, 1);
+                end
             end
         end
         if entity.Variant == EnemyVariant.THEORB then
             local orbData = entity:GetData();
             orbData.NextBeckon = orbData.NextBeckon or ORB_BECKON_INTERVAL;
 
-            if orbData.HitFrame ~= nil and Game():GetFrameCount() - orbData.HitFrame < ORB_PAUSE_FRAMES then
+            if entity:IsDead() then
+                --Dead: no more beckon, and its death sound (once)--
+                PlayOrbKillSound(entity);
+            elseif orbData.HitFrame ~= nil and Game():GetFrameCount() - orbData.HitFrame < ORB_PAUSE_FRAMES then
                 --The Orb is being hit: its beckon timer is paused--
                 orbData.NextBeckon = orbData.NextBeckon + 1;
             elseif entity.FrameCount >= orbData.NextBeckon then
-                Beckon();
+                Beckon(entity);
                 orbData.NextBeckon = orbData.NextBeckon + ORB_BECKON_INTERVAL;
             end
         end
@@ -2024,6 +2091,12 @@ function DevilDaggers:Thornfunc(NerveEnding)
 end
 
 
+function DevilDaggers:onLevDeath(npc)
+    if npc.Variant == EnemyVariant.THEORB then
+        PlayOrbKillSound(npc);
+    end
+end
+
 function DevilDaggers:onLevDmg(TookDamage, DamageAmount, DamageFlag, DamageSource, DamageCountdownFrames)
     --Invulnerable while it appears--
     if TookDamage.Type == Enemies.ENTITY_LEVIATHAN and TookDamage.Variant == EnemyVariant.LEVIATHAN and TookDamage.FrameCount < LEVIATHAN_INTRO_FRAMES then
@@ -2333,6 +2406,7 @@ end
 
 function DevilDaggers:onExit()
     SkullQueue = {};
+    BeckonWaves = {};
 
     if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
         local player = Isaac.GetPlayer(0);
@@ -2365,9 +2439,11 @@ DevilDaggers:AddCallback(ModCallbacks.MC_NPC_UPDATE, DevilDaggers.LevUpdate, Ene
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onPedeDmg, EntityType.ENTITY_LARRYJR);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSquidDmg, Enemies.ENTITY_SQUID);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onLevDmg, Enemies.ENTITY_LEVIATHAN);
+DevilDaggers:AddCallback(ModCallbacks.MC_POST_NPC_DEATH, DevilDaggers.onLevDeath, Enemies.ENTITY_LEVIATHAN);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSpiderDmg, Enemies.ENTITY_SPIDER);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.PostUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.UpdateRoom);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.Update);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.SkullQueueUpdate);
+DevilDaggers:AddCallback(ModCallbacks.MC_POST_RENDER, DevilDaggers.RenderBeckonWaves);
 DevilDaggers:AddCallback(ModCallbacks.MC_PRE_GAME_EXIT, DevilDaggers.onExit);
