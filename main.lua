@@ -1901,6 +1901,9 @@ function DevilDaggers:SpidersUpdate(entityspider)
     local sprite = entityspider:GetSprite();
     local data = entityspider:GetData();
     local frame = Game():GetFrameCount();
+
+    --Spiders only collide with the player and his tears, never with other enemies (spiders, skulls...)--
+    entityspider.EntityCollisionClass = EntityCollisionClass.ENTCOLL_PLAYEROBJECTS;
     
     if entityspider.State == nil then
         entityspider.State = SpidState.INIT;
