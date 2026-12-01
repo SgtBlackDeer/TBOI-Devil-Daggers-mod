@@ -444,16 +444,19 @@ function DevilDaggers:onUpdate(player)
     local mutedPlayedThisFrame = false;
 
     local leviathan = nil;                      --the Leviathan itself (The Orb doesn't attract the player)
+    local ghostpede = false;                    --true while a Ghostpede is alive
 
     for _, e in ipairs(entities) do
-        if e.Type == Enemies.ENTITY_LEVIATHAN and e:Exists() then
-            levi = e;
+        if e.Type == EntityType.ENTITY_LARRYJR and e.Variant == EnemyVariant.GHOSTPEDE and e:Exists() and not e:IsDead() then
+            ghostpede = true;
+        end
 
-            if e.Variant == EnemyVariant.LEVIATHAN and not e:IsDead() then
+        if e.Type == Enemies.ENTITY_LEVIATHAN and e:Exists() then
+            levi = levi or e;
+
+            if leviathan == nil and e.Variant == EnemyVariant.LEVIATHAN and not e:IsDead() then
                 leviathan = e;
             end
-
-            break;
         end
     end
 
@@ -961,6 +964,15 @@ function DevilDaggers:onUpdate(player)
         for _, entity in ipairs(entities) do
             local data = entity:GetData();
             
+            --The Ghostpede destroys the player's homing tears as long as it is alive--
+            if ghostpede and entity.Type == EntityType.ENTITY_TEAR then
+                local homingTear = entity:ToTear();
+
+                if homingTear ~= nil and homingTear:HasTearFlags(TearFlagsLocal.FLAG_HOMING) then
+                    homingTear:Remove();
+                end
+            end
+
             --Removing dagger's pedestal--
             if entity.Type == EntityType.ENTITY_PICKUP and entity.Variant == PickupVariant.PICKUP_COLLECTIBLE and entity.SubType == 0 then
                 entity:Remove();
@@ -1921,6 +1933,11 @@ end
 --A spider that gets hit will cover itself once it has not been hit for 1 second--
 function DevilDaggers:onSpiderDmg(TookDamage, DamageAmount, DamageFlag, DamageSource, DamageCountdownFrames)
     if TookDamage.Variant == EnemyVariant.SPIDERI or TookDamage.Variant == EnemyVariant.SPIDERII then
+        --Covered spiders are invincible (and a hit received while covered doesn't count)--
+        if TookDamage.State == SpidState.HIDDEN then
+            return false;
+        end
+
         local data = TookDamage:GetData();
         data.Hit = true;
         data.LastHit = Game():GetFrameCount();
