@@ -54,13 +54,18 @@ local SPIDER_SWEEP_FRAMES = 30;      --time (1 s) to go from one side to the oth
 local SPIDER_I_AMPLITUDE = 25;       --Spider I walks 25 px on each side of its spawn point
 local SPIDER_II_AMPLITUDE = 12.5;    --Spider II: half of it
 local EGG_HATCH_FRAMES = 300;        --an egg hatches 5 spiderlings after 10 s
+local LEVIATHAN_INTRO_FRAMES = 150;   --on appearing, the Leviathan flashes red/black, is invulnerable and harmless for 5 s
 local LEVIATHAN_PULL_RADIUS = 200;    --the Leviathan attracts the player when closer than this (pixels)
 local LEVIATHAN_PULL_FORCE = 0.35;    --pull added to the player's velocity each frame at point blank (fades to 0 at the radius)
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
 local BECKON_BLACK = Color(0.15, 0.15, 0.15, 1, 0, 0, 0);
-local SKULL_NORMAL_COLOR = Color(1, 1, 1, 1, 0, 0, 0);            --speed of the skulls flying to the Leviathan / The Orb after a beckon
+local SKULL_NORMAL_COLOR = Color(1, 1, 1, 1, 0, 0, 0);
+local LEVIATHAN_BLINK_FAST = 3;      --while appearing, the Leviathan blinks like a gem: very fast at first (switch every 3 frames)...
+local LEVIATHAN_BLINK_SLOW = 12;     --...then slower and slower (every 12 frames at the end of the intro)
+local BECKON_RED_DIM = Color(1, 0.25, 0.25, 0.2, 0.55, 0, 0);
+local BECKON_BLACK_DIM = Color(0.15, 0.15, 0.15, 0.2, 0, 0, 0);            --speed of the skulls flying to the Leviathan / The Orb after a beckon
 local GIGAPEDE_SPACING = 11;        --max distance between two Gigapede segments (lower = tighter)
 local wavesbegin = 0;
 local start = 0;
@@ -454,7 +459,7 @@ function DevilDaggers:onUpdate(player)
         if e.Type == Enemies.ENTITY_LEVIATHAN and e:Exists() then
             levi = levi or e;
 
-            if leviathan == nil and e.Variant == EnemyVariant.LEVIATHAN and not e:IsDead() then
+            if leviathan == nil and e.Variant == EnemyVariant.LEVIATHAN and not e:IsDead() and e.FrameCount >= LEVIATHAN_INTRO_FRAMES then
                 leviathan = e;
             end
         end
@@ -1564,6 +1569,42 @@ function DevilDaggers:PostUpdate()
                 end
                 
                 local levData = entity:GetData();
+
+                if entity.FrameCount < LEVIATHAN_INTRO_FRAMES then
+                    --Appearing: red/black flashing, no collision so it can't hurt a player standing in the center--
+                    if levData.NormalCollision == nil then
+                        levData.NormalCollision = entity.EntityCollisionClass;
+                    end
+
+                    entity.EntityCollisionClass = EntityCollisionClass.ENTCOLL_NONE;
+
+                    --Blinking (visible / almost transparent) with a rhythm that slows down along the intro--
+                    if levData.BlinkVisible == nil then
+                        levData.BlinkVisible = true;
+                    end
+
+                    levData.BlinkTimer = (levData.BlinkTimer or 0) + 1;
+
+                    local blinkPeriod = math.floor(LEVIATHAN_BLINK_FAST + (LEVIATHAN_BLINK_SLOW - LEVIATHAN_BLINK_FAST) * entity.FrameCount / LEVIATHAN_INTRO_FRAMES);
+
+                    if levData.BlinkTimer >= blinkPeriod then
+                        levData.BlinkTimer = 0;
+                        levData.BlinkVisible = not levData.BlinkVisible;
+                    end
+
+                    --...while the filter alternates red / black--
+                    local red = math.floor(entity.FrameCount / BECKON_FLASH_FRAMES) % 2 == 0;
+
+                    if levData.BlinkVisible then
+                        entity:GetSprite().Color = red and BECKON_RED or BECKON_BLACK;
+                    else
+                        entity:GetSprite().Color = red and BECKON_RED_DIM or BECKON_BLACK_DIM;
+                    end
+                elseif not levData.IntroDone then
+                    levData.IntroDone = true;
+                    entity.EntityCollisionClass = levData.NormalCollision or entity.EntityCollisionClass;
+                    entity:GetSprite().Color = SKULL_NORMAL_COLOR;
+                end
                 levData.NextBeckon = levData.NextBeckon or LEVIATHAN_FIRST_BECKON;
 
                 if entity.FrameCount >= levData.NextBeckon then
@@ -1981,6 +2022,11 @@ end
 
 
 function DevilDaggers:onLevDmg(TookDamage, DamageAmount, DamageFlag, DamageSource, DamageCountdownFrames)
+    --Invulnerable while it appears--
+    if TookDamage.Type == Enemies.ENTITY_LEVIATHAN and TookDamage.Variant == EnemyVariant.LEVIATHAN and TookDamage.FrameCount < LEVIATHAN_INTRO_FRAMES then
+        return false;
+    end
+
     if TookDamage.Variant == EnemyVariant.THEORB then
         TookDamage:GetData().HitFrame = Game():GetFrameCount();
     end
@@ -2314,8 +2360,8 @@ DevilDaggers:AddCallback(ModCallbacks.MC_NPC_UPDATE, DevilDaggers.Skullsfunc, En
 DevilDaggers:AddCallback(ModCallbacks.MC_NPC_UPDATE, DevilDaggers.Skulliifunc, EntityType.ENTITY_MAGGOT);
 DevilDaggers:AddCallback(ModCallbacks.MC_NPC_UPDATE, DevilDaggers.LevUpdate, Enemies.ENTITY_LEVIATHAN);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onPedeDmg, EntityType.ENTITY_LARRYJR);
-DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSquidDmg, EntityType.ENTITY_SQUID);
-DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onLevDmg, EntityType.ENTITY_LEVIATHAN);
+DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSquidDmg, Enemies.ENTITY_SQUID);
+DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onLevDmg, Enemies.ENTITY_LEVIATHAN);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSpiderDmg, Enemies.ENTITY_SPIDER);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.PostUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.UpdateRoom);
