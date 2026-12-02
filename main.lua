@@ -21,6 +21,7 @@ HudNumbers:Load("gfx/ui/hudnumbers.anm2",true);
 local BeckonWaveSprite = Sprite();
 BeckonWaveSprite:Load("gfx/effects/beckon_wave.anm2", true);
 BeckonWaveSprite:Play("Wave", true);
+local SkullSoundState = {};   --per skull sound: when it was last (re)started
 local BeckonWaves = {};   --fallback (drawn on top of everything): waves currently expanding { pos = world position, start = frame }
 local BeckonWaveVariant = Isaac.GetEntityVariantByName("BeckonWave");   --effect declared in entities2.xml: -1 if missing
 local Sound = SFXManager();
@@ -67,6 +68,7 @@ local BECKON_WAVE_RADIUS = 520;       --...up to this radius (pixels) while fadi
 local BECKON_WAVE_RING_RADIUS = 116;  --radius of the ring drawn in beckon_wave.png (pixels)
 local ORB_HAS_WAVE = true;            --The Orb also sends a wave when it beckons
 local SPIDER_SPAWN_SOUND_FRAMES = 180;  --assumed length of the spider spawn sounds (frames): killing the spider during this time stops its sound
+local SKULL_SOUND_RESTART_FRAMES = 30;   --a skull sound is restarted when a new skull of its kind appears, at most once per second (0 = every skull)
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -227,6 +229,38 @@ local function SpawnSpider(variant, soundId, soundDelay, position)
     return spider;
 end
 
+--One looping sound per kind of skull (shared by all the skulls of this kind, never one sound per skull)--
+local SKULL_SOUNDS = {
+    { variant = EnemyVariant.SKULLI, sound = SoundEffect.idleskulli, delay = 30, anims = { "Idle" } },
+    { variant = EnemyVariant.SKULLII, sound = SoundEffect.idleskullii, delay = 0, anims = { "Move Up", "Move Down", "Move Hori" } },
+    { variant = EnemyVariant.SKULLIII, sound = SoundEffect.idleskulliii, delay = 0, anims = { "Idle" } },
+    { variant = EnemyVariant.SKULLIV, sound = SoundEffect.idleskulliv, delay = 0, anims = { "Idle" } },
+    { variant = EnemyVariant.SKULLItransmuted, sound = SoundEffect.idleskullimuted, delay = 0, anims = { "Idle" } },
+    { variant = EnemyVariant.SKULLIItransmuted, sound = SoundEffect.idleskulliimuted, delay = 0, anims = { "Move Up", "Move Down", "Move Hori" } },
+    { variant = EnemyVariant.SKULLIIItransmuted, sound = SoundEffect.idleskulliiimuted, delay = 0, anims = { "Idle" } },
+    { variant = EnemyVariant.SKULLIVtransmuted, sound = SoundEffect.idleskullivmuted, delay = 0, anims = { "Idle" } },
+};
+
+local function SkullIsSounding(skull, info)
+    if not skull:IsActiveEnemy() or skull:IsDead() then
+        return false;
+    end
+
+    if skull:HasEntityFlags(EntityFlag.FLAG_FREEZE) or skull:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or skull:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or skull:HasEntityFlags(EntityFlag.FLAG_ICE) then
+        return false;
+    end
+
+    local sprite = skull:GetSprite();
+
+    for _, anim in ipairs(info.anims) do
+        if sprite:IsPlaying(anim) then
+            return true;
+        end
+    end
+
+    return false;
+end
+
 local function PedeSpacing(variant)
     if variant == EnemyVariant.GIGAPEDE then
         return GIGAPEDE_SPACING;
@@ -303,6 +337,7 @@ end
 function DevilDaggers:onGameStart(savestate, fromSave)
     local player = Isaac.GetPlayer(0);
     SkullQueue = {};
+    SkullSoundState = {};
     BeckonWaves = {};
     local level = Game():GetLevel();
     
@@ -1511,125 +1546,6 @@ function DevilDaggers:PostUpdate()
             end
         end
         
-        if entity.Variant == EnemyVariant.SKULLI then 
-            if entity:IsActiveEnemy() and entity:GetSprite():IsPlaying("Idle") then
-                if Sound:IsPlaying(SoundEffect.idleskulli) then
-
-                else
-                    Sound:Play(SoundEffect.idleskulli, 1, 30, true, 1);
-                end
-                Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
-            elseif entity:IsDead() then
-                Sound:Stop(SoundEffect.idleskulli);
-            elseif entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or entity:HasEntityFlags(EntityFlag.FLAG_ICE) then
-                Sound:Stop(SoundEffect.idleskulli);
-            end
-        end
-        
-        if entity.Variant == EnemyVariant.SKULLII then 
-            if entity:IsActiveEnemy() and (entity:GetSprite():IsPlaying("Move Up") or entity:GetSprite():IsPlaying("Move Down") or entity:GetSprite():IsPlaying("Move Hori")) then
-                if Sound:IsPlaying(SoundEffect.idleskullii) then
-
-                else
-                    Sound:Play(SoundEffect.idleskullii, 1, 0, true, 1);
-                end
-                Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
-            elseif entity:IsDead() then
-                Sound:Stop(SoundEffect.idleskullii);
-            elseif entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or entity:HasEntityFlags(EntityFlag.FLAG_ICE) then
-                Sound:Stop(SoundEffect.idleskullii);
-            end
-        end
-        
-        if entity.Variant == EnemyVariant.SKULLIII then 
-            if entity:IsActiveEnemy() and entity:GetSprite():IsPlaying("Idle") then
-                if Sound:IsPlaying(SoundEffect.idleskulliii) then
-
-                else
-                    Sound:Play(SoundEffect.idleskulliii, 1, 0, true, 1);
-                end
-                Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
-            elseif entity:IsDead() or entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) then
-                Sound:Stop(SoundEffect.idleskulliii);
-            elseif entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or entity:HasEntityFlags(EntityFlag.FLAG_ICE) then
-                Sound:Stop(SoundEffect.idleskulliii);
-            end
-        end
-        
-        if entity.Variant == EnemyVariant.SKULLIV then 
-            if entity:IsActiveEnemy() and entity:GetSprite():IsPlaying("Idle") then
-                if Sound:IsPlaying(SoundEffect.idleskulliv) then
-
-                else
-                    Sound:Play(SoundEffect.idleskulliv, 1, 0, true, 1);
-                end
-                Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
-            elseif entity:IsDead() then
-                Sound:Stop(SoundEffect.idleskulliv);
-            elseif entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or entity:HasEntityFlags(EntityFlag.FLAG_ICE) then
-                Sound:Stop(SoundEffect.idleskulliv);
-            end
-        end
-        
-        if entity.Variant == EnemyVariant.SKULLItransmuted then 
-            if entity:IsActiveEnemy() and entity:GetSprite():IsPlaying("Idle") then
-                if Sound:IsPlaying(SoundEffect.idleskullimuted) then
-
-                else
-                    Sound:Play(SoundEffect.idleskullimuted, 1, 0, true, 1);
-                end
-                Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
-            elseif entity:IsDead() then
-                Sound:Stop(SoundEffect.idleskullimuted);
-            elseif entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or entity:HasEntityFlags(EntityFlag.FLAG_ICE) then
-                Sound:Stop(SoundEffect.idleskullimuted);
-            end
-        end
-        
-        if entity.Variant == EnemyVariant.SKULLIItransmuted then 
-            if entity:IsActiveEnemy() and (entity:GetSprite():IsPlaying("Move Up") or entity:GetSprite():IsPlaying("Move Down") or entity:GetSprite():IsPlaying("Move Hori")) then
-                if Sound:IsPlaying(SoundEffect.idleskulliimuted) then
-
-                else
-                    Sound:Play(SoundEffect.idleskulliimuted, 1, 0, true, 1);
-                end
-                Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
-            elseif entity:IsDead() then
-                Sound:Stop(SoundEffect.idleskulliimuted);
-            elseif entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or entity:HasEntityFlags(EntityFlag.FLAG_ICE) then
-                Sound:Stop(SoundEffect.idleskulliimuted);
-            end
-        end
-        
-        if entity.Variant == EnemyVariant.SKULLIIItransmuted then 
-            if entity:IsActiveEnemy() and entity:GetSprite():IsPlaying("Idle") then
-                if Sound:IsPlaying(SoundEffect.idleskulliiimuted) then
-
-                else
-                    Sound:Play(SoundEffect.idleskulliiimuted, 1, 0, true, 1);
-                end
-                Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
-            elseif entity:IsDead() then
-                Sound:Stop(SoundEffect.idleskulliiimuted);
-            elseif entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or entity:HasEntityFlags(EntityFlag.FLAG_ICE) then
-                Sound:Stop(SoundEffect.idleskulliiimuted);
-            end
-        end
-        
-        if entity.Variant == EnemyVariant.SKULLIVtransmuted then 
-            if entity:IsActiveEnemy() and entity:GetSprite():IsPlaying("Idle") then
-                if Sound:IsPlaying(SoundEffect.idleskullivmuted) then
-
-                else
-                    Sound:Play(SoundEffect.idleskullivmuted, 1, 0, true, 1);
-                end
-                Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
-            elseif entity:IsDead() then
-                Sound:Stop(SoundEffect.idleskullivmuted);
-            elseif entity:HasEntityFlags(EntityFlag.FLAG_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_MIDAS_FREEZE) or entity:HasEntityFlags(EntityFlag.FLAG_ICE_FROZEN) or entity:HasEntityFlags(EntityFlag.FLAG_ICE) then
-                Sound:Stop(SoundEffect.idleskullivmuted);
-            end
-        end
         if entity.Variant == EnemyVariant.CENTIPEDE then 
             if entity:IsActiveEnemy() and entity:Exists() then
                 if Sound:IsPlaying(SoundEffect.idlecenti) then
@@ -2135,6 +2051,60 @@ function DevilDaggers:onSpiderDeath(npc)
     end
 end
 
+function DevilDaggers:SkullSoundsUpdate()
+    if Isaac.GetChallenge() ~= CHALLENGE_DEVIL_DAGGERS then
+        return;
+    end
+
+    local frame = Game():GetFrameCount();
+    local sounding = {};   --kinds of skulls that currently have at least one skull making its sound
+    local fresh = {};      --kinds of skulls that have a new skull this frame
+
+    for _, e in ipairs(Isaac.GetRoomEntities()) do
+        if e.Type == EntityType.ENTITY_FLY_L2 or e.Type == EntityType.ENTITY_MAGGOT then
+            for i, info in ipairs(SKULL_SOUNDS) do
+                if e.Variant == info.variant then
+                    if SkullIsSounding(e, info) then
+                        sounding[i] = true;
+
+                        local data = e:GetData();
+
+                        if not data.SkullSoundSeen then
+                            data.SkullSoundSeen = true;
+                            fresh[i] = true;
+                        end
+                    end
+
+                    break;
+                end
+            end
+        end
+    end
+
+    for i, info in ipairs(SKULL_SOUNDS) do
+        local state = SkullSoundState[i] or { restart = -10000, request = -10000 };
+        SkullSoundState[i] = state;
+
+        if sounding[i] then
+            Sound:Stop(SoundEffect.SOUND_INSECT_SWARM_LOOP);
+
+            if fresh[i] and frame - state.restart >= SKULL_SOUND_RESTART_FRAMES then
+                --A new skull appeared: the sound starts again from the beginning (once per wave, not once per skull)--
+                Sound:Stop(info.sound);
+                Sound:Play(info.sound, 1, info.delay, true, 1);
+                state.restart = frame;
+                state.request = frame;
+            elseif not Sound:IsPlaying(info.sound) and frame - state.request > info.delay + 2 then
+                Sound:Play(info.sound, 1, info.delay, true, 1);
+                state.request = frame;
+            end
+        elseif Sound:IsPlaying(info.sound) then
+            --No skull of this kind is left (or none is moving): the sound stops, whatever happened to the others--
+            Sound:Stop(info.sound);
+        end
+    end
+end
+
 function DevilDaggers:Spidersfunc(Spider)
     local SpiderData = Spider:GetData();
     local chance = math.random(100);
@@ -2482,6 +2452,7 @@ end
 
 function DevilDaggers:onExit()
     SkullQueue = {};
+    SkullSoundState = {};
     BeckonWaves = {};
 
     if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
@@ -2522,6 +2493,7 @@ DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.PostUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.UpdateRoom);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.Update);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.SkullQueueUpdate);
+DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.SkullSoundsUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_RENDER, DevilDaggers.RenderBeckonWaves);
 if BeckonWaveVariant ~= -1 then
     DevilDaggers:AddCallback(ModCallbacks.MC_POST_EFFECT_UPDATE, DevilDaggers.BeckonWaveEffectUpdate, BeckonWaveVariant);
