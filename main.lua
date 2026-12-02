@@ -21,7 +21,8 @@ HudNumbers:Load("gfx/ui/hudnumbers.anm2",true);
 local BeckonWaveSprite = Sprite();
 BeckonWaveSprite:Load("gfx/effects/beckon_wave.anm2", true);
 BeckonWaveSprite:Play("Wave", true);
-local BeckonWaves = {};   --waves currently expanding: { pos = world position, start = frame }
+local BeckonWaves = {};   --fallback (drawn on top of everything): waves currently expanding { pos = world position, start = frame }
+local BeckonWaveVariant = Isaac.GetEntityVariantByName("BeckonWave");   --effect declared in entities2.xml: -1 if missing
 local Sound = SFXManager();
 local spiderlingpos = nil;
 local appearNO = Vector(170,220);
@@ -65,6 +66,7 @@ local BECKON_WAVE_FRAMES = 36;        --a beckon wave expands during 1.2 s...
 local BECKON_WAVE_RADIUS = 520;       --...up to this radius (pixels) while fading out
 local BECKON_WAVE_RING_RADIUS = 116;  --radius of the ring drawn in beckon_wave.png (pixels)
 local ORB_HAS_WAVE = true;            --The Orb also sends a wave when it beckons
+local SPIDER_SPAWN_SOUND_FRAMES = 180;  --assumed length of the spider spawn sounds (frames): killing the spider during this time stops its sound
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -175,12 +177,27 @@ local function IsBeckonableSkull(e)
         or (e.Type == EntityType.ENTITY_MAGGOT and e.Variant == EnemyVariant.SKULLII);
 end
 
+--The wave is made of two effect entities (red outer ring, black inner ring) drawn on the floor, i.e. under every entity--
+local function SpawnBeckonWaveEffects(pos)
+    for ring = 1, 2 do
+        local effect = Isaac.Spawn(EntityType.ENTITY_EFFECT, BeckonWaveVariant, 0, pos, Vector(0,0), nil);
+        effect:AddEntityFlags(EntityFlag.FLAG_RENDER_FLOOR);
+        effect:GetData().WaveRing = ring;
+        effect:GetSprite():Play("Wave", true);
+        effect:GetSprite().Scale = Vector(0.01, 0.01);
+    end
+end
+
 local function Beckon(source)
     Sound:Play(SoundEffect.levbeckon, 1, 0, false, 1);
 
     --A red / black wave starts from the Leviathan (or The Orb)--
     if source ~= nil and (source.Variant ~= EnemyVariant.THEORB or ORB_HAS_WAVE) then
-        table.insert(BeckonWaves, { pos = Vector(source.Position.X, source.Position.Y), start = Game():GetFrameCount() });
+        if BeckonWaveVariant ~= -1 then
+            SpawnBeckonWaveEffects(source.Position);
+        else
+            table.insert(BeckonWaves, { pos = Vector(source.Position.X, source.Position.Y), start = Game():GetFrameCount() });
+        end
     end
 
     for _, e in ipairs(Isaac.GetRoomEntities()) do
@@ -198,6 +215,16 @@ local function PlayOrbKillSound(orb)
         data.KillSoundPlayed = true;
         Sound:Play(SoundEffect.killleviathan, 1, 0, false, 1);
     end
+end
+
+--The spawn sound belongs to the spider: it is played by the spider itself after the delay (so it never plays if the spider
+--died before), and it is stopped if the spider dies while the sound is playing--
+local function SpawnSpider(variant, soundId, soundDelay, position)
+    local spider = Isaac.Spawn(Enemies.ENTITY_SPIDER, variant, 0, position, Vector(0,0), nil);
+    local data = spider:GetData();
+    data.SpawnSound = soundId;
+    data.SpawnSoundDelay = soundDelay;
+    return spider;
 end
 
 local function PedeSpacing(variant)
@@ -328,6 +355,28 @@ function RenderNumber(n, Position)
 end
 
 --UI layout for the gems--
+function DevilDaggers:BeckonWaveEffectUpdate(effect)
+    local progress = effect.FrameCount / BECKON_WAVE_FRAMES;
+
+    if progress >= 1 then
+        effect:Remove();
+        return;
+    end
+
+    local scale = (BECKON_WAVE_RADIUS * progress) / BECKON_WAVE_RING_RADIUS;
+    local fade = 1 - progress;
+    local sprite = effect:GetSprite();
+
+    if effect:GetData().WaveRing == 2 then
+        scale = scale * 0.8;
+        sprite.Color = Color(0.1, 0.1, 0.1, fade, 0, 0, 0);   --black inner ring
+    else
+        sprite.Color = Color(1, 0.2, 0.2, fade, 0.6, 0, 0);   --red outer ring
+    end
+
+    sprite.Scale = Vector(scale, scale);
+end
+
 function DevilDaggers:RenderBeckonWaves()
     if #BeckonWaves == 0 then
         return;
@@ -1971,6 +2020,13 @@ function DevilDaggers:SpidersUpdate(entityspider)
 
     --Spiders only collide with the player and his tears, never with other enemies (spiders, skulls...)--
     entityspider.EntityCollisionClass = EntityCollisionClass.ENTCOLL_PLAYEROBJECTS;
+
+    --Spawn sound, played by the spider itself once its delay is over (never if it died before)--
+    if data.SpawnSound ~= nil and not data.SpawnSoundPlayed and not entityspider:IsDead() and entityspider.FrameCount >= data.SpawnSoundDelay then
+        data.SpawnSoundPlayed = true;
+        data.SpawnSoundFrame = frame;
+        Sound:Play(data.SpawnSound, 1, 0, false, 1);
+    end
     
     if entityspider.State == nil then
         entityspider.State = SpidState.INIT;
@@ -2055,6 +2111,30 @@ function DevilDaggers:onSpiderDmg(TookDamage, DamageAmount, DamageFlag, DamageSo
     end
 end
 
+--A killed spider takes its spawn sound with it (unless another spider of the same kind is still emitting its own, since the sound is shared)--
+function DevilDaggers:onSpiderDeath(npc)
+    if npc.Variant ~= EnemyVariant.SPIDERI and npc.Variant ~= EnemyVariant.SPIDERII then
+        return;
+    end
+
+    local data = npc:GetData();
+    local frame = Game():GetFrameCount();
+
+    if data.SpawnSoundPlayed and frame - data.SpawnSoundFrame < SPIDER_SPAWN_SOUND_FRAMES then
+        for _, e in ipairs(Isaac.GetRoomEntities()) do
+            if e.Type == Enemies.ENTITY_SPIDER and e.Variant == npc.Variant and e:Exists() and not e:IsDead() then
+                local other = e:GetData();
+
+                if other ~= data and other.SpawnSoundPlayed and frame - other.SpawnSoundFrame < SPIDER_SPAWN_SOUND_FRAMES then
+                    return;
+                end
+            end
+        end
+
+        Sound:Stop(data.SpawnSound);
+    end
+end
+
 function DevilDaggers:Spidersfunc(Spider)
     local SpiderData = Spider:GetData();
     local chance = math.random(100);
@@ -2064,12 +2144,10 @@ function DevilDaggers:Spidersfunc(Spider)
         
         if Spider.Variant == 0 then
             if chance >= 0 and chance < 80 then
-                local NewSpider = Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERI, 0, Spider.Position, Vector(0,0), nil);
-                Sound:Play(SoundEffect.spawnspideri, 1, 300, false, 1);
+                SpawnSpider(EnemyVariant.SPIDERI, SoundEffect.spawnspideri, 300, Spider.Position);
                 Spider:Remove();
             elseif chance >= 80 and chance <= 100 then
-                local NewSpider = Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERII, 0, Spider.Position, Vector(0,0), nil);
-                Sound:Play(SoundEffect.spawnspiderii, 1, 300, false, 1);
+                SpawnSpider(EnemyVariant.SPIDERII, SoundEffect.spawnspiderii, 300, Spider.Position);
                 Spider:Remove();
             end
         end
@@ -2353,13 +2431,11 @@ function DevilDaggers:Spawn3(pos, src)
 end
 
 function DevilDaggers:Spid1()
-    Sound:Play(SoundEffect.spawnspideri, 1, 180, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERI, 0, PickSpawnPoint(), Vector(0,0), nil);
+    SpawnSpider(EnemyVariant.SPIDERI, SoundEffect.spawnspideri, 180, PickSpawnPoint());
 end
 
 function DevilDaggers:Spid2()
-    Sound:Play(SoundEffect.spawnspiderii, 1, 180, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_SPIDER, EnemyVariant.SPIDERII, 0, PickSpawnPoint(), Vector(0,0), nil);
+    SpawnSpider(EnemyVariant.SPIDERII, SoundEffect.spawnspiderii, 180, PickSpawnPoint());
 end
 
 function DevilDaggers:Centi()
@@ -2441,9 +2517,13 @@ DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSquidDm
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onLevDmg, Enemies.ENTITY_LEVIATHAN);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_NPC_DEATH, DevilDaggers.onLevDeath, Enemies.ENTITY_LEVIATHAN);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSpiderDmg, Enemies.ENTITY_SPIDER);
+DevilDaggers:AddCallback(ModCallbacks.MC_POST_NPC_DEATH, DevilDaggers.onSpiderDeath, Enemies.ENTITY_SPIDER);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.PostUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.UpdateRoom);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.Update);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.SkullQueueUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_RENDER, DevilDaggers.RenderBeckonWaves);
+if BeckonWaveVariant ~= -1 then
+    DevilDaggers:AddCallback(ModCallbacks.MC_POST_EFFECT_UPDATE, DevilDaggers.BeckonWaveEffectUpdate, BeckonWaveVariant);
+end
 DevilDaggers:AddCallback(ModCallbacks.MC_PRE_GAME_EXIT, DevilDaggers.onExit);
