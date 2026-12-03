@@ -107,6 +107,9 @@
     <sound name="eating2">
 		<sample weight="1" path="spidereat4.wav" />
 	</sound>
+	<sound name="killspider">
+		<sample weight="1" path="killspider.wav" />
+	</sound>
     <sound name="idlecenti">
 		<sample weight="1" path="chattercentipede.wav" />
 	</sound>
