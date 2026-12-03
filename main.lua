@@ -21,7 +21,8 @@ HudNumbers:Load("gfx/ui/hudnumbers.anm2",true);
 local BeckonWaveSprite = Sprite();
 BeckonWaveSprite:Load("gfx/effects/beckon_wave.anm2", true);
 BeckonWaveSprite:Play("Wave", true);
-local SkullSoundState = {};   --per skull sound: when it was last (re)started
+local SkullSoundState = {};
+local SkullKillLastPlay = {};   --frame of the last death sound played, per sound   --per skull sound: when it was last (re)started
 local BeckonWaves = {};   --fallback (drawn on top of everything): waves currently expanding { pos = world position, start = frame }
 local BeckonWaveVariant = Isaac.GetEntityVariantByName("BeckonWave");   --effect declared in entities2.xml: -1 if missing
 local Sound = SFXManager();
@@ -60,7 +61,7 @@ local SPIDER_SWEEP_FRAMES = 30;      --time (1 s) to go from one side to the oth
 local SPIDER_I_AMPLITUDE = 25;       --Spider I walks 25 px on each side of its spawn point
 local SPIDER_II_AMPLITUDE = 12.5;    --Spider II: half of it
 local EGG_HATCH_FRAMES = 300;        --an egg hatches 5 spiderlings after 10 s
-local LEVIATHAN_INTRO_FRAMES = 150;   --on appearing, the Leviathan flashes red/black, is invulnerable and harmless for 5 s
+local LEVIATHAN_INTRO_FRAMES = 255;   --on appearing, the Leviathan flashes red/black, is invulnerable and harmless for 5 s
 local LEVIATHAN_PULL_RADIUS = 200;    --the Leviathan attracts the player when closer than this (pixels)
 local LEVIATHAN_PULL_FORCE = 0.35;    --pull added to the player's velocity each frame at point blank (fades to 0 at the radius)
 local BECKON_WAVE_FRAMES = 36;        --a beckon wave expands during 1.2 s...
@@ -74,6 +75,7 @@ local SPIDER_DEATH_DROP = 10;            --...during which they sink by 10 pixel
 local SPIDER_DEATH_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
 local ORB_HIDDEN = Color(1, 1, 1, 0, 0, 0, 0);
 local ORB_MAX_WAIT_FRAMES = 150;      --The Orb waits for the end of the Leviathan's death animation, at most 5 s
+local SKULL_KILL_SOUND_COOLDOWN = 3;   --minimum frames between two death sounds of the same kind (skulls dying together would be too loud)
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -141,6 +143,10 @@ SoundEffect.levbeckon = Isaac.GetSoundIdByName("levbeckon");
 SoundEffect.killleviathan = Isaac.GetSoundIdByName("killleviathan");
 SoundEffect.levkill = Isaac.GetSoundIdByName("levkill");
 SoundEffect.killspider = Isaac.GetSoundIdByName("killspider");
+SoundEffect.killskull1 = Isaac.GetSoundIdByName("killskull1");
+SoundEffect.killskull2 = Isaac.GetSoundIdByName("killskull2");
+SoundEffect.killskull3 = Isaac.GetSoundIdByName("killskull3");
+SoundEffect.killskull4 = Isaac.GetSoundIdByName("killskull4");
 
 
 GEMS = {
@@ -247,6 +253,18 @@ local SKULL_SOUNDS = {
     { variant = EnemyVariant.SKULLIVtransmuted, sound = SoundEffect.idleskullivmuted, delay = 0, anims = { "Idle" } },
 };
 
+--Death sound of each kind of skull (the transmuted ones use the sound of their normal version)--
+local SKULL_KILL_SOUNDS = {
+    [EnemyVariant.SKULLI] = SoundEffect.killskull1,
+    [EnemyVariant.SKULLII] = SoundEffect.killskull2,
+    [EnemyVariant.SKULLIII] = SoundEffect.killskull3,
+    [EnemyVariant.SKULLIV] = SoundEffect.killskull4,
+    [EnemyVariant.SKULLItransmuted] = SoundEffect.killskull1,
+    [EnemyVariant.SKULLIItransmuted] = SoundEffect.killskull2,
+    [EnemyVariant.SKULLIIItransmuted] = SoundEffect.killskull3,
+    [EnemyVariant.SKULLIVtransmuted] = SoundEffect.killskull4,
+};
+
 local function SkullIsSounding(skull, info)
     if not skull:IsActiveEnemy() or skull:IsDead() then
         return false;
@@ -344,6 +362,7 @@ function DevilDaggers:onGameStart(savestate, fromSave)
     local player = Isaac.GetPlayer(0);
     SkullQueue = {};
     SkullSoundState = {};
+    SkullKillLastPlay = {};
     BeckonWaves = {};
     local level = Game():GetLevel();
     
@@ -2118,6 +2137,22 @@ function DevilDaggers:onSpiderDeath(npc)
     end
 end
 
+--A skull that gets killed plays the death sound of its kind (not when it's replaced by its transmuted version)--
+function DevilDaggers:onSkullDeath(npc)
+    local sound = SKULL_KILL_SOUNDS[npc.Variant];
+
+    if sound == nil or sound == -1 then
+        return;
+    end
+
+    local frame = Game():GetFrameCount();
+
+    if frame - (SkullKillLastPlay[sound] or -1000) >= SKULL_KILL_SOUND_COOLDOWN then
+        SkullKillLastPlay[sound] = frame;
+        Sound:Play(sound, 1, 0, false, 1);
+    end
+end
+
 function DevilDaggers:SkullSoundsUpdate()
     if Isaac.GetChallenge() ~= CHALLENGE_DEVIL_DAGGERS then
         return;
@@ -2530,6 +2565,7 @@ end
 function DevilDaggers:onExit()
     SkullQueue = {};
     SkullSoundState = {};
+    SkullKillLastPlay = {};
     BeckonWaves = {};
 
     if Isaac.GetChallenge() == CHALLENGE_DEVIL_DAGGERS then
@@ -2566,6 +2602,8 @@ DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onLevDmg,
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_NPC_DEATH, DevilDaggers.onLevDeath, Enemies.ENTITY_LEVIATHAN);
 DevilDaggers:AddCallback(ModCallbacks.MC_ENTITY_TAKE_DMG, DevilDaggers.onSpiderDmg, Enemies.ENTITY_SPIDER);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_NPC_DEATH, DevilDaggers.onSpiderDeath, Enemies.ENTITY_SPIDER);
+DevilDaggers:AddCallback(ModCallbacks.MC_POST_NPC_DEATH, DevilDaggers.onSkullDeath, EntityType.ENTITY_FLY_L2);
+DevilDaggers:AddCallback(ModCallbacks.MC_POST_NPC_DEATH, DevilDaggers.onSkullDeath, EntityType.ENTITY_MAGGOT);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.PostUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.UpdateRoom);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.Update);
