@@ -72,6 +72,8 @@ local SKULL_SOUND_RESTART_FRAMES = 30;   --a skull sound is restarted when a new
 local SPIDER_DEATH_FRAMES = 20;          --death animation of the spiders: 20 frames (0.67 s)...
 local SPIDER_DEATH_DROP = 10;            --...during which they sink by 10 pixels (visual only), tinted red
 local SPIDER_DEATH_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
+local ORB_HIDDEN = Color(1, 1, 1, 0, 0, 0, 0);
+local ORB_MAX_WAIT_FRAMES = 150;      --The Orb waits for the end of the Leviathan's death animation, at most 5 s
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -594,17 +596,36 @@ function DevilDaggers:onUpdate(player)
 
     local leviathan = nil;                      --the Leviathan itself (The Orb doesn't attract the player)
     local ghostpede = false;                    --true while a Ghostpede is alive
+    local leviathanBody = false;                --true while a Leviathan entity still exists (even dying)
 
     for _, e in ipairs(entities) do
         if e.Type == EntityType.ENTITY_LARRYJR and e.Variant == EnemyVariant.GHOSTPEDE and e:Exists() and not e:IsDead() then
             ghostpede = true;
         end
 
-        if e.Type == Enemies.ENTITY_LEVIATHAN and e:Exists() then
+        if e.Type == Enemies.ENTITY_LEVIATHAN and e.Variant == EnemyVariant.LEVIATHAN and e:Exists() then
+            leviathanBody = true;
+        end
+
+        if e.Type == Enemies.ENTITY_LEVIATHAN and e:Exists() and not e:GetData().Waiting then
             levi = levi or e;
 
             if leviathan == nil and e.Variant == EnemyVariant.LEVIATHAN and not e:IsDead() and e.FrameCount >= LEVIATHAN_INTRO_FRAMES then
                 leviathan = e;
+            end
+        end
+    end
+
+    --The Orb shows up when the Leviathan's death animation is over--
+    for _, e in ipairs(entities) do
+        if e.Type == Enemies.ENTITY_LEVIATHAN and e.Variant == EnemyVariant.THEORB then
+            local orbData = e:GetData();
+
+            if orbData.Waiting and (not leviathanBody or e.FrameCount >= ORB_MAX_WAIT_FRAMES) then
+                orbData.Waiting = nil;
+                orbData.NextBeckon = e.FrameCount + ORB_BECKON_INTERVAL;
+                e:GetSprite().Color = SKULL_NORMAL_COLOR;
+                e.EntityCollisionClass = orbData.NormalCollision or e.EntityCollisionClass;
             end
         end
     end
@@ -667,7 +688,13 @@ function DevilDaggers:onUpdate(player)
                     end
                     
                     if entity.Variant == EnemyVariant.LEVIATHAN then
-                        Isaac.Spawn(Enemies.ENTITY_LEVIATHAN, EnemyVariant.THEORB, 0, centerroom, Vector(0,0), nil);
+                        --The Orb takes its place, but stays invisible until the Leviathan's death animation is over--
+                        local newOrb = Isaac.Spawn(Enemies.ENTITY_LEVIATHAN, EnemyVariant.THEORB, 0, centerroom, Vector(0,0), nil);
+                        local newOrbData = newOrb:GetData();
+                        newOrbData.Waiting = true;
+                        newOrbData.NormalCollision = newOrb.EntityCollisionClass;
+                        newOrb.EntityCollisionClass = EntityCollisionClass.ENTCOLL_NONE;
+                        newOrb:GetSprite().Color = ORB_HIDDEN;
                     end
                 end
             end           
@@ -1653,7 +1680,9 @@ function DevilDaggers:PostUpdate()
             local orbData = entity:GetData();
             orbData.NextBeckon = orbData.NextBeckon or ORB_BECKON_INTERVAL;
 
-            if entity:IsDead() then
+            if orbData.Waiting then
+                --Still hidden: nothing happens yet--
+            elseif entity:IsDead() then
                 --Dead: no more beckon, and its death sound (once)--
                 PlayOrbKillSound(entity);
             elseif orbData.HitFrame ~= nil and Game():GetFrameCount() - orbData.HitFrame < ORB_PAUSE_FRAMES then
@@ -2184,6 +2213,11 @@ function DevilDaggers:onLevDeath(npc)
 end
 
 function DevilDaggers:onLevDmg(TookDamage, DamageAmount, DamageFlag, DamageSource, DamageCountdownFrames)
+    --The Orb can't be hurt while it is still hidden--
+    if TookDamage:GetData().Waiting then
+        return false;
+    end
+
     --Invulnerable while it appears--
     if TookDamage.Type == Enemies.ENTITY_LEVIATHAN and TookDamage.Variant == EnemyVariant.LEVIATHAN and TookDamage.FrameCount < LEVIATHAN_INTRO_FRAMES then
         return false;
@@ -2277,6 +2311,11 @@ end
 
 function DevilDaggers:LevUpdate(entitylev)
     local sprite = entitylev:GetSprite();
+
+    --The Leviathan and The Orb never move: skulls bumping into them can't push them away--
+    entitylev.Mass = 10000;
+    entitylev.Velocity = Vector(0, 0);
+    entitylev.Position = centerroom;
     
     if entitylev.State == nil or entitylev.State == NpcState.STATE_INIT then
         entitylev.State = NpcState.STATE_IDLE;
@@ -2485,7 +2524,7 @@ end
 
 function DevilDaggers:Leviathan()
     Sound:Play(SoundEffect.spawnlev, 1, 0, false, 1);
-    Isaac.Spawn(Enemies.ENTITY_LEVIATHAN, EnemyVariant.LEVIATHAN, 0, centerroom, centerroom, nil);
+    Isaac.Spawn(Enemies.ENTITY_LEVIATHAN, EnemyVariant.LEVIATHAN, 0, centerroom, Vector(0,0), nil);
 end
 
 function DevilDaggers:onExit()
