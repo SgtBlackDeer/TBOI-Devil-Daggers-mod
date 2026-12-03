@@ -59,6 +59,18 @@
     <sound name="idleskull4muted">
 		<sample weight="1" path="chatterskull4black.wav" />
 	</sound>
+	<sound name="killskull1">
+		<sample weight="1" path="killskull.wav" />
+	</sound>
+    <sound name="killskull2">
+		<sample weight="1" path="killskull2.wav" />
+	</sound>
+    <sound name="killskull3">
+		<sample weight="1" path="killskull3.wav" />
+	</sound>
+    <sound name="killskull4">
+		<sample weight="1" path="killskull4.wav" />
+	</sound>
     <sound name="spawnsquid1">
 		<sample weight="1" path="spawnminisquid.wav" />
 	</sound>
