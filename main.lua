@@ -69,6 +69,9 @@ local BECKON_WAVE_RING_RADIUS = 116;  --radius of the ring drawn in beckon_wave.
 local ORB_HAS_WAVE = true;            --The Orb also sends a wave when it beckons
 local SPIDER_SPAWN_SOUND_FRAMES = 180;  --assumed length of the spider spawn sounds (frames): killing the spider during this time stops its sound
 local SKULL_SOUND_RESTART_FRAMES = 30;   --a skull sound is restarted when a new skull of its kind appears, at most once per second (0 = every skull)
+local SPIDER_DEATH_FRAMES = 20;          --death animation of the spiders: 20 frames (0.67 s)...
+local SPIDER_DEATH_DROP = 10;            --...during which they sink by 10 pixels (visual only), tinted red
+local SPIDER_DEATH_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
 local BECKON_SPEED = 7;
 local BECKON_FLASH_FRAMES = 4;       --skulls called by a beckon alternate red / black every 4 frames
 local BECKON_RED = Color(1, 0.25, 0.25, 1, 0.55, 0, 0);
@@ -135,6 +138,7 @@ SoundEffect.levmuted = Isaac.GetSoundIdByName("levmuted");
 SoundEffect.levbeckon = Isaac.GetSoundIdByName("levbeckon");
 SoundEffect.killleviathan = Isaac.GetSoundIdByName("killleviathan");
 SoundEffect.levkill = Isaac.GetSoundIdByName("levkill");
+SoundEffect.killspider = Isaac.GetSoundIdByName("killspider");
 
 
 GEMS = {
@@ -703,7 +707,7 @@ function DevilDaggers:onUpdate(player)
     
     --The spider trying to eat gems--
     for _, entspid in ipairs(entities) do
-        if (entspid.Variant == EnemyVariant.SPIDERI or entspid.Variant == EnemyVariant.SPIDERII) and entspid:IsActiveEnemy(true) then
+        if (entspid.Variant == EnemyVariant.SPIDERI or entspid.Variant == EnemyVariant.SPIDERII) and entspid:IsActiveEnemy(true) and not entspid:GetData().Dying then
             spid = entspid:ToNPC();
         end
     end
@@ -740,7 +744,7 @@ function DevilDaggers:onUpdate(player)
                 end
             end
 
-            if spid ~= nil and (spid.Variant == EnemyVariant.SPIDERI or spid.Variant == EnemyVariant.SPIDERII) and spid:IsActiveEnemy(true) and (spid:GetSprite():IsPlaying("Walk") or spid:GetSprite():IsPlaying("Uncover")) then
+            if spid ~= nil and (spid.Variant == EnemyVariant.SPIDERI or spid.Variant == EnemyVariant.SPIDERII) and spid:IsActiveEnemy(true) and not spid:GetData().Dying and (spid:GetSprite():IsPlaying("Walk") or spid:GetSprite():IsPlaying("Uncover")) then
                 entity.Velocity = (spid.Position - entity.Position):Normalized()*2;
             else
                 --The gems move towards the player if he's not firing and the spiders are dead--
@@ -1515,7 +1519,7 @@ function DevilDaggers:PostUpdate()
         end
         
         if entity.Variant == EnemyVariant.SPIDERI then
-            if entity:IsDead() then
+            if entity:IsDead() or entity:GetData().Dying then
                 Sound:Stop(SoundEffect.idlespideri);
             else
                 if entity:IsActiveEnemy() and entity:GetSprite():IsPlaying("Walk") then
@@ -1531,7 +1535,7 @@ function DevilDaggers:PostUpdate()
         end
         
         if entity.Variant == EnemyVariant.SPIDERII then
-            if entity:IsDead() then
+            if entity:IsDead() or entity:GetData().Dying then
                 Sound:Stop(SoundEffect.idlespiderii);
             else
                 if entity:IsActiveEnemy() and entity:GetSprite():IsPlaying("Walk") then
@@ -1934,6 +1938,24 @@ function DevilDaggers:SpidersUpdate(entityspider)
     local data = entityspider:GetData();
     local frame = Game():GetFrameCount();
 
+    --Death animation: red filter, the sprite sinks a few pixels (SpriteOffset: the real position never changes, so it can't hurt
+    --or block the player), no collision at all, then the spider really dies--
+    if data.Dying then
+        local progress = (frame - data.DyingStart) / SPIDER_DEATH_FRAMES;
+
+        entityspider.Velocity = Vector(0, 0);
+        entityspider.EntityCollisionClass = EntityCollisionClass.ENTCOLL_NONE;
+        sprite.Color = SPIDER_DEATH_RED;
+        entityspider.SpriteOffset = Vector(0, SPIDER_DEATH_DROP * math.min(progress, 1));
+
+        if progress >= 1 and not data.DeathDone then
+            data.DeathDone = true;
+            entityspider:Kill();
+        end
+
+        return;
+    end
+
     --Spiders only collide with the player and his tears, never with other enemies (spiders, skulls...)--
     entityspider.EntityCollisionClass = EntityCollisionClass.ENTCOLL_PLAYEROBJECTS;
 
@@ -2016,12 +2038,28 @@ end
 --A spider that gets hit will cover itself once it has not been hit for 1 second--
 function DevilDaggers:onSpiderDmg(TookDamage, DamageAmount, DamageFlag, DamageSource, DamageCountdownFrames)
     if TookDamage.Variant == EnemyVariant.SPIDERI or TookDamage.Variant == EnemyVariant.SPIDERII then
-        --Covered spiders are invincible (and a hit received while covered doesn't count)--
-        if TookDamage.State == SpidState.HIDDEN then
+        local data = TookDamage:GetData();
+
+        --A dying spider can't be hurt any more, and covered spiders are invincible (a hit received while covered doesn't count)--
+        if data.Dying or TookDamage.State == SpidState.HIDDEN then
             return false;
         end
 
-        local data = TookDamage:GetData();
+        --Lethal hit: the spider plays its death animation first (red, sinking, harmless) and dies at the end of it--
+        if TookDamage.HitPoints - DamageAmount <= 0 then
+            data.Dying = true;
+            data.DyingStart = Game():GetFrameCount();
+            Sound:Play(SoundEffect.killspider, 1, 0, false, 1);
+
+            if not data.Died then
+                data.Died = true;   --the gem is dropped now, so the real death doesn't drop a second one
+                Isaac.Spawn(EntityType.ENTITY_PICKUP, PickupVariant.GEMS, GEMS.SUBTYPE_GEMS, TookDamage.Position, Vector(0,0), nil);
+            end
+
+            DevilDaggers:onSpiderDeath(TookDamage);   --its spawn sound stops with it
+            return false;
+        end
+
         data.Hit = true;
         data.LastHit = Game():GetFrameCount();
     end
@@ -2041,7 +2079,7 @@ function DevilDaggers:onSpiderDeath(npc)
             if e.Type == Enemies.ENTITY_SPIDER and e.Variant == npc.Variant and e:Exists() and not e:IsDead() then
                 local other = e:GetData();
 
-                if other ~= data and other.SpawnSoundPlayed and frame - other.SpawnSoundFrame < SPIDER_SPAWN_SOUND_FRAMES then
+                if other ~= data and not other.Dying and other.SpawnSoundPlayed and frame - other.SpawnSoundFrame < SPIDER_SPAWN_SOUND_FRAMES then
                     return;
                 end
             end
