@@ -24,7 +24,10 @@ BeckonWaveSprite:Play("Wave", true);
 local SkullSoundState = {};
 local SkullKillLastPlay = {};   --frame of the last death sound played, per sound   --per skull sound: when it was last (re)started
 local BeckonWaves = {};   --fallback (drawn on top of everything): waves currently expanding { pos = world position, start = frame }
-local BeckonWaveVariant = Isaac.GetEntityVariantByName("BeckonWave");   --effect declared in entities2.xml: -1 if missing
+local BeckonWaveVariant = Isaac.GetEntityVariantByName("BeckonWave");
+--The effect really is declared in entities2.xml when the game knows an entity of this name and it is an effect
+--(the "not found" value of the lookup functions is 0 or -1 depending on the case, so the variant alone isn't a reliable test)
+local BeckonWaveDeclared = (Isaac.GetEntityTypeByName("BeckonWave") == EntityType.ENTITY_EFFECT);
 local Sound = SFXManager();
 local spiderlingpos = nil;
 local appearNO = Vector(170,220);
@@ -207,7 +210,7 @@ local function Beckon(source)
 
     --A red / black wave starts from the Leviathan (or The Orb)--
     if source ~= nil and (source.Variant ~= EnemyVariant.THEORB or ORB_HAS_WAVE) then
-        if BeckonWaveVariant ~= -1 then
+        if BeckonWaveDeclared then
             SpawnBeckonWaveEffects(source.Position);
         else
             table.insert(BeckonWaves, { pos = Vector(source.Position.X, source.Position.Y), start = Game():GetFrameCount() });
@@ -2610,7 +2613,7 @@ DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.Update);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.SkullQueueUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_UPDATE, DevilDaggers.SkullSoundsUpdate);
 DevilDaggers:AddCallback(ModCallbacks.MC_POST_RENDER, DevilDaggers.RenderBeckonWaves);
-if BeckonWaveVariant ~= -1 then
+if BeckonWaveDeclared then
     DevilDaggers:AddCallback(ModCallbacks.MC_POST_EFFECT_UPDATE, DevilDaggers.BeckonWaveEffectUpdate, BeckonWaveVariant);
 end
 DevilDaggers:AddCallback(ModCallbacks.MC_PRE_GAME_EXIT, DevilDaggers.onExit);
