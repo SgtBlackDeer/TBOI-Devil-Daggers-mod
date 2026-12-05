@@ -18,7 +18,7 @@ local HudPickups = Sprite();
 HudPickups:Load("gfx/ui/hudpickups.anm2", true);
 local HudNumbers = Sprite();
 HudNumbers:Load("gfx/ui/hudnumbers.anm2",true);
-local BECKON_WAVE_ANM2 = "gfx/beckon wave.anm2";   --animation of the wave: same file as the one of the BeckonWave entry of entities2.xml
+local BECKON_WAVE_ANM2 = "gfx/beckon_wave.anm2";   --animation of the wave: same file as the one of the BeckonWave entry of entities2.xml
 local BECKON_WAVE_ON_FLOOR = true;                 --true: the wave is an effect lying on the floor (under the entities); false: drawn on top of everything
 local BeckonWaveSprite = Sprite();
 BeckonWaveSprite:Load(BECKON_WAVE_ANM2, true);
