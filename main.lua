@@ -18,8 +18,10 @@ local HudPickups = Sprite();
 HudPickups:Load("gfx/ui/hudpickups.anm2", true);
 local HudNumbers = Sprite();
 HudNumbers:Load("gfx/ui/hudnumbers.anm2",true);
+local BECKON_WAVE_ANM2 = "gfx/beckon wave.anm2";   --animation of the wave: same file as the one of the BeckonWave entry of entities2.xml
+local BECKON_WAVE_ON_FLOOR = true;                 --true: the wave is an effect lying on the floor (under the entities); false: drawn on top of everything
 local BeckonWaveSprite = Sprite();
-BeckonWaveSprite:Load("gfx/effects/beckon_wave.anm2", true);
+BeckonWaveSprite:Load(BECKON_WAVE_ANM2, true);
 BeckonWaveSprite:Play("Wave", true);
 local SkullSoundState = {};
 local SkullKillLastPlay = {};   --frame of the last death sound played, per sound   --per skull sound: when it was last (re)started
@@ -28,7 +30,7 @@ local BeckonWaveVariant = Isaac.GetEntityVariantByName("BeckonWave");
 --The effect really is declared in entities2.xml when the game knows an entity of this name and it is an effect
 --(the "not found" value of the lookup functions is 0 or -1 depending on the case, so the variant alone isn't a reliable test)
 --A variant of 0 would be the one of a vanilla effect: the entry of entities2.xml needs its own variant number.
-local BeckonWaveDeclared = (Isaac.GetEntityTypeByName("BeckonWave") == EntityType.ENTITY_EFFECT and BeckonWaveVariant ~= nil and BeckonWaveVariant > 0);
+local BeckonWaveDeclared = (BECKON_WAVE_ON_FLOOR and Isaac.GetEntityTypeByName("BeckonWave") == EntityType.ENTITY_EFFECT and BeckonWaveVariant ~= nil and BeckonWaveVariant > 0);
 Isaac.DebugString("[Devil Daggers] BeckonWave effect: declared=" .. tostring(BeckonWaveDeclared) .. ", variant=" .. tostring(BeckonWaveVariant));
 local Sound = SFXManager();
 local spiderlingpos = nil;
@@ -197,13 +199,27 @@ local function IsBeckonableSkull(e)
 end
 
 --The wave is made of two effect entities (red outer ring, black inner ring) drawn on the floor, i.e. under every entity--
+local BeckonWaveLogged = false;
+
 local function SpawnBeckonWaveEffects(pos)
     for ring = 1, 2 do
         local effect = Isaac.Spawn(EntityType.ENTITY_EFFECT, BeckonWaveVariant, 0, pos, Vector(0,0), nil);
+
+        if effect == nil then
+            error("Isaac.Spawn returned nothing for the BeckonWave effect (type " .. tostring(EntityType.ENTITY_EFFECT) .. ", variant " .. tostring(BeckonWaveVariant) .. ")");
+        end
+
         effect:AddEntityFlags(EntityFlag.FLAG_RENDER_FLOOR);
         effect:GetData().WaveRing = ring;
         effect:GetSprite():Play("Wave", true);
         effect:GetSprite().Scale = Vector(0.01, 0.01);
+
+        if not BeckonWaveLogged then
+            --Written once in log.txt: lets us check what the game really created--
+            BeckonWaveLogged = true;
+            local okFile, fileName = pcall(function() return effect:GetSprite():GetFilename(); end);
+            Isaac.DebugString("[Devil Daggers] wave effect spawned: type=" .. tostring(effect.Type) .. ", variant=" .. tostring(effect.Variant) .. ", sprite file=" .. tostring(okFile and fileName or "unknown"));
+        end
     end
 end
 
@@ -212,9 +228,20 @@ local function Beckon(source)
 
     --A red / black wave starts from the Leviathan (or The Orb)--
     if source ~= nil and (source.Variant ~= EnemyVariant.THEORB or ORB_HAS_WAVE) then
+        local onFloor = false;
+
         if BeckonWaveDeclared then
-            SpawnBeckonWaveEffects(source.Position);
-        else
+            --Protected: whatever goes wrong with the effect must never break the Leviathan, we draw the wave on top instead--
+            local ok, err = pcall(SpawnBeckonWaveEffects, source.Position);
+
+            if ok then
+                onFloor = true;
+            else
+                Isaac.DebugString("[Devil Daggers] wave effect error: " .. tostring(err));
+            end
+        end
+
+        if not onFloor then
             table.insert(BeckonWaves, { pos = Vector(source.Position.X, source.Position.Y), start = Game():GetFrameCount() });
         end
     end
@@ -962,6 +989,11 @@ function DevilDaggers:onUpdate(player)
         end
         
         --Initial wave--
+
+        if game.TimeCounter == 30 then
+            DevilDaggers:Leviathan();
+            game:ShakeScreen(100);
+        end
         if game.TimeCounter == 90 then
             DevilDaggers:Nest1();
         end
