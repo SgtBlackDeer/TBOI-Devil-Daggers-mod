@@ -27,11 +27,13 @@ local BeckonWaves = {};   --fallback (drawn on top of everything): waves current
 local BeckonWaveVariant = Isaac.GetEntityVariantByName("BeckonWave");
 --The effect really is declared in entities2.xml when the game knows an entity of this name and it is an effect
 --(the "not found" value of the lookup functions is 0 or -1 depending on the case, so the variant alone isn't a reliable test)
-local BeckonWaveDeclared = (Isaac.GetEntityTypeByName("BeckonWave") == EntityType.ENTITY_EFFECT);
+--A variant of 0 would be the one of a vanilla effect: the entry of entities2.xml needs its own variant number.
+local BeckonWaveDeclared = (Isaac.GetEntityTypeByName("BeckonWave") == EntityType.ENTITY_EFFECT and BeckonWaveVariant ~= nil and BeckonWaveVariant > 0);
+Isaac.DebugString("[Devil Daggers] BeckonWave effect: declared=" .. tostring(BeckonWaveDeclared) .. ", variant=" .. tostring(BeckonWaveVariant));
 local Sound = SFXManager();
 local spiderlingpos = nil;
 local appearNO = Vector(170,220);
-local appearNE = Vector(870,220);
+local appearNE = Vector(970,220);
 local appearSO = Vector(170,660);
 local appearSE = Vector(920,660);
 local VARIANT_CHANCE = 50;
